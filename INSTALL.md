@@ -70,6 +70,9 @@ Aturan: jangan commit `.env`; jangan memakai awalan `NEXT_PUBLIC_` untuk rahasia
 4. Hapus blok `trusted_proxies` di `deploy/caddy/Caddyfile` (jangan percaya header IP dari luar).
 5. Jika server tidak punya akses internet publik (jaringan tertutup), pakai sertifikat dari CA internal dan atur di Caddyfile.
 
+### Opsi C — nginx yang sudah ada di server sebagai reverse proxy (dipakai di server dev)
+Jika port 80/443 sudah dipakai nginx: set `PROXY_HTTP_PORT=8088` dan `PROXY_BIND=127.0.0.1` di `.env`, lalu pakai `deploy/nginx/helpdesk-dev.conf` sebagai contoh server block (TLS dari Let's Encrypt, `proxy_pass http://127.0.0.1:8088`). Detail dan catatan upgrade nginx: `docs/DEPLOY-DEV-SERVER.md`.
+
 ## 6. Jalankan
 
 ```bash
