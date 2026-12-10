@@ -1,0 +1,17 @@
+# Secrets dan data lokal. JANGAN pernah di-commit.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+backups/*
+!backups/.gitkeep
+
+# Build dan dependensi
+node_modules/
+.next/
+dist/
+bin/
+/api/storage/
+*.log
+.DS_Store
