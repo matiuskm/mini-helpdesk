@@ -1,0 +1,47 @@
+# CI — dijalankan pada setiap push/PR. Versi tool dipin (lihat docs/DEPENDENCY_POLICY.md).
+name: ci
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4   # pin ke SHA saat repositori dibuat
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.15.0", cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test                    # kontras WCAG + paritas i18n
+      - run: npm run build
+      - run: npm run scan:bundle         # tanpa secret/source map di bundle (SEC-04)
+      - run: npm run audit               # npm audit high
+  api:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.5" }
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  images:
+    runs-on: ubuntu-latest
+    needs: [web, api]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t helpdesk-api:ci api && docker build -t helpdesk-web:ci web
+      - name: Trivy (gagal jika ada Critical/High yang sudah ada perbaikannya)
+        run: |
+          for i in helpdesk-api:ci helpdesk-web:ci; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 \
+              image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed $i
+          done
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Gitleaks
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 detect --source /repo --no-banner

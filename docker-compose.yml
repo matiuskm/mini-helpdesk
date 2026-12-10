@@ -1,0 +1,119 @@
+# Helpdesk — Docker Compose
+# Status: kerangka infrastruktur. Layanan `api` dan `web` ditambahkan di fase P-00
+# setelah Dockerfile-nya dibuat. Belum pernah dijalankan di server ini.
+name: helpdesk
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # PostgreSQL 18+: mount di /var/lib/postgresql (bukan .../data), agar pg_upgrade --link bisa dipakai
+      - db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt: ["no-new-privileges:true"]
+    # Tidak ada `ports:` — database hanya bisa diakses dari jaringan Compose.
+
+  # Pemindai malware lampiran. Aktifkan dengan: docker compose --profile scan up -d
+  # Butuh RAM ± 1–2 GB, jadi dimatikan di server dev yang RAM-nya kecil.
+  clamav:
+    image: clamav/clamav:1.5.5
+    profiles: ["scan"]
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+    security_opt: ["no-new-privileges:true"]
+
+  proxy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "${PROXY_BIND:-127.0.0.1}:${PROXY_HTTP_PORT:-80}:80"
+      - "${PROXY_BIND:-127.0.0.1}:${PROXY_HTTPS_PORT:-443}:443"
+    depends_on: [api, web]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+
+  # Cloudflare Tunnel: akses dari internet tanpa membuka port di server.
+  # Aktifkan dengan: docker compose --profile tunnel up -d
+  # Token dari Cloudflare Zero Trust (Networks > Tunnels). Simpan di .env, jangan di-commit.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    security_opt: ["no-new-privileges:true"]
+
+  api:
+    build: ./api
+    image: helpdesk-api:dev
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: "false"
+      APP_URL: ${APP_URL}
+      APP_KEY: ${APP_KEY}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
+      SESSION_DRIVER: database
+      SESSION_HTTP_ONLY: "true"
+      SESSION_SAME_SITE: lax
+      SESSION_SECURE_COOKIE: "true"
+      SESSION_LIFETIME: "30"
+      BCRYPT_ROUNDS: "12"
+      QUEUE_CONNECTION: database
+      CACHE_STORE: database
+      MAIL_MAILER: log
+      LOG_CHANNEL: stderr
+    volumes:
+      - api_storage:/app/storage
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    # Tidak ada `ports:` — hanya diakses lewat proxy.
+
+  web:
+    build: ./web
+    image: helpdesk-web:dev
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp", "/app/.next/cache"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    # Tidak ada `ports:` — hanya diakses lewat proxy.
+
+  # Worker queue/scheduler (api queue:work, schedule:run) ditambahkan di P-03.
+
+volumes:
+  api_storage:
+  db_data:
+  clamav_db:
+  caddy_data:
+  caddy_config:

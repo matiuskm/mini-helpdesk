@@ -1,0 +1,45 @@
+openapi: 3.1.0
+info:
+  title: IT Helpdesk API
+  version: 0.1.0
+  description: |
+    Kontrak API (spec-first). Sesi memakai cookie HttpOnly `laravel_session`; request yang mengubah data
+    wajib mengirim header `X-XSRF-TOKEN` berisi nilai cookie `XSRF-TOKEN`. Tidak ada token di sisi browser.
+servers:
+  - url: https://helpdesk-dev.zarvenio.id
+paths:
+  /healthz:
+    get:
+      summary: Health check dasar (tanpa sesi)
+      security: []
+      responses:
+        "200": { description: Aplikasi hidup }
+  /api/version:
+    get:
+      summary: Versi framework (placeholder, dihapus saat endpoint nyata ada)
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { laravel: { type: string } } }
+components:
+  securitySchemes:
+    sessionCookie: { type: apiKey, in: cookie, name: laravel_session }
+    csrfHeader: { type: apiKey, in: header, name: X-XSRF-TOKEN }
+  schemas:
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, description: "Kode error yang diterjemahkan frontend (I-02)" }
+        params: { type: object, additionalProperties: true }
+    ValidationError:
+      type: object
+      properties:
+        message: { type: string }
+        errors: { type: object, additionalProperties: { type: array, items: { type: string } } }
+security:
+  - sessionCookie: []
+    csrfHeader: []

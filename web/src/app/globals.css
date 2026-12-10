@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+/* Design token — mengikuti "UI Design System v2.1" (estimasi warna dari gambar; kunci final di Q-05).
+   Tema dipilih lewat atribut data-theme di <html> (diset server dari cookie => tanpa kedipan). */
+:root,
+:root[data-theme="light"] {
+  --bg: #f6efe6;
+  --surface: #fbf7f0;
+  --surface-inset: #efe6d8;
+  --text: #1e2a24;
+  --text-muted: #4a5a51;
+  --primary: #1f6b4f;
+  --on-primary: #ffffff;
+  --primary-soft: #8fb9a1;
+  --sage-light: #c9dcc1;
+  --cream: #fbf0df;
+  --peach: #f8cdb4;
+  --pink: #f5d2d2;
+  --border: #667b6f;
+  --ring: #1f6b4f;
+  --danger: #b3261e;
+  --success: #1b6b3a;
+  --warning: #8a5a00;
+  --shadow-raised: 6px 6px 14px rgb(120 100 70 / 0.22), -6px -6px 14px rgb(255 255 255 / 0.85);
+  --shadow-inset: inset 3px 3px 7px rgb(120 100 70 / 0.22), inset -3px -3px 7px rgb(255 255 255 / 0.85);
+  --shadow-pressed: inset 4px 4px 9px rgb(120 100 70 / 0.3), inset -2px -2px 6px rgb(255 255 255 / 0.7);
+  --shadow-popover: 12px 16px 32px rgb(60 50 30 / 0.28);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #121a16;
+  --surface: #1a241e;
+  --surface-inset: #0e1511;
+  --text: #e7efea;
+  --text-muted: #a9bbb0;
+  --primary: #4db38a;
+  --on-primary: #07130e;
+  --primary-soft: #2f5f4a;
+  --sage-light: #243a30;
+  --cream: #2a2a22;
+  --peach: #5b3a28;
+  --pink: #5a2e2e;
+  --border: #6b8576;
+  --ring: #4db38a;
+  --danger: #f07c7c;
+  --success: #6fd49a;
+  --warning: #f2c36b;
+  --shadow-raised: 4px 4px 12px rgb(0 0 0 / 0.5), -2px -2px 8px rgb(255 255 255 / 0.04);
+  --shadow-inset: inset 3px 3px 8px rgb(0 0 0 / 0.55), inset -1px -1px 4px rgb(255 255 255 / 0.04);
+  --shadow-pressed: inset 4px 4px 10px rgb(0 0 0 / 0.65), inset -1px -1px 3px rgb(255 255 255 / 0.03);
+  --shadow-popover: 12px 16px 32px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+/* Tema "system": ikuti preferensi OS */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --bg: #121a16; --surface: #1a241e; --surface-inset: #0e1511;
+    --text: #e7efea; --text-muted: #a9bbb0; --primary: #4db38a; --on-primary: #07130e;
+    --primary-soft: #2f5f4a; --sage-light: #243a30; --cream: #2a2a22; --peach: #5b3a28; --pink: #5a2e2e;
+    --border: #6b8576; --ring: #4db38a; --danger: #f07c7c; --success: #6fd49a; --warning: #f2c36b;
+    --shadow-raised: 4px 4px 12px rgb(0 0 0 / 0.5), -2px -2px 8px rgb(255 255 255 / 0.04);
+    --shadow-inset: inset 3px 3px 8px rgb(0 0 0 / 0.55), inset -1px -1px 4px rgb(255 255 255 / 0.04);
+    --shadow-pressed: inset 4px 4px 10px rgb(0 0 0 / 0.65), inset -1px -1px 3px rgb(255 255 255 / 0.03);
+    --shadow-popover: 12px 16px 32px rgb(0 0 0 / 0.6);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="system"] { --bg: #f6efe6; --surface: #fbf7f0; --surface-inset: #efe6d8; --text: #1e2a24; --text-muted: #4a5a51; --primary: #1f6b4f; --on-primary: #ffffff; --primary-soft: #8fb9a1; --sage-light: #c9dcc1; --cream: #fbf0df; --peach: #f8cdb4; --pink: #f5d2d2; --border: #667b6f; --ring: #1f6b4f; --danger: #b3261e; --success: #1b6b3a; --warning: #8a5a00; }
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-inset: var(--surface-inset);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-sage: var(--primary-soft);
+  --color-sage-light: var(--sage-light);
+  --color-cream: var(--cream);
+  --color-peach: var(--peach);
+  --color-pink: var(--pink);
+  --color-line: var(--border);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+html { background: var(--bg); color: var(--text); font-family: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif; font-size: 16px; }
+body { min-height: 100dvh; }
+h1 { font-size: 32px; font-weight: 700; }
+h2 { font-size: 24px; font-weight: 600; }
+
+/* Fokus selalu terlihat (WCAG 2.4.7) */
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.layer-raised { background: var(--surface); box-shadow: var(--shadow-raised); }
+.layer-inset { background: var(--surface-inset); box-shadow: var(--shadow-inset); }
+.layer-pressed { background: var(--surface-inset); box-shadow: var(--shadow-pressed); }
+.layer-popover { background: var(--surface); box-shadow: var(--shadow-popover); }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@keyframes pulse-soft { 50% { opacity: .5; } }
+.skeleton { animation: pulse-soft 1.6s ease-in-out infinite; background: var(--sage-light); border-radius: 8px; }

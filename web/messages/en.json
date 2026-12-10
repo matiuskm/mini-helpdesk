@@ -1,0 +1,9 @@
+{
+  "app": { "name": "IT Helpdesk", "tagline": "Interface component guide" },
+  "nav": { "foundations": "Foundations", "controls": "Controls", "dataDisplay": "Data display", "feedback": "Feedback" },
+  "settings": { "language": "Language", "theme": "Theme", "light": "Light", "dark": "Dark", "system": "Follow system" },
+  "foundations": { "title": "Foundations", "layers": "Surface layers", "base": "Base", "raised": "Raised", "inset": "Inset", "pressed": "Pressed", "radius": "Radius scale", "palette": "Color palette" },
+  "controls": { "title": "Controls", "primary": "Primary", "secondary": "Secondary", "disabled": "Disabled", "email": "Email address", "emailInvalid": "Invalid email format", "emailValid": "Valid email", "checked": "Checked", "unchecked": "Unchecked", "notifications": "Email notifications" },
+  "data": { "title": "Data display", "status": { "new": "New", "open": "Open", "inProgress": "In progress", "pending": "Pending", "resolved": "Resolved", "closed": "Closed", "cancelled": "Cancelled" }, "priority": { "p1": "P1 Critical", "p2": "P2 High", "p3": "P3 Medium", "p4": "P4 Low" }, "ticket": "Ticket", "subject": "Subject", "table": { "number": "Number", "subject": "Subject", "status": "Status", "priority": "Priority" } },
+  "feedback": { "title": "Feedback", "success": "Success", "successBody": "Your changes have been saved.", "warning": "Maintenance schedule", "warningBody": "The system will be updated tonight at 22:00 WIB.", "progress": "SLA time remaining", "empty": "No results found", "emptyBody": "Try a different keyword or adjust your filters.", "clear": "Clear filters", "loading": "Loading" }
+}

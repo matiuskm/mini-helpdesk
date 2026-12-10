@@ -1,0 +1,9 @@
+{
+  "app": { "name": "IT Helpdesk", "tagline": "Panduan komponen antarmuka" },
+  "nav": { "foundations": "Fondasi", "controls": "Kontrol", "dataDisplay": "Tampilan data", "feedback": "Umpan balik" },
+  "settings": { "language": "Bahasa", "theme": "Tema", "light": "Terang", "dark": "Gelap", "system": "Ikuti sistem" },
+  "foundations": { "title": "Fondasi", "layers": "Lapisan permukaan", "base": "Dasar", "raised": "Timbul", "inset": "Cekung", "pressed": "Ditekan", "radius": "Skala radius", "palette": "Palet warna" },
+  "controls": { "title": "Kontrol", "primary": "Utama", "secondary": "Sekunder", "disabled": "Nonaktif", "email": "Alamat email", "emailInvalid": "Format email tidak valid", "emailValid": "Email valid", "checked": "Tercentang", "unchecked": "Tidak tercentang", "notifications": "Notifikasi email" },
+  "data": { "title": "Tampilan data", "status": { "new": "Baru", "open": "Terbuka", "inProgress": "Diproses", "pending": "Menunggu", "resolved": "Selesai", "closed": "Ditutup", "cancelled": "Dibatalkan" }, "priority": { "p1": "P1 Kritis", "p2": "P2 Tinggi", "p3": "P3 Sedang", "p4": "P4 Rendah" }, "ticket": "Tiket", "subject": "Subjek", "table": { "number": "Nomor", "subject": "Subjek", "status": "Status", "priority": "Prioritas" } },
+  "feedback": { "title": "Umpan balik", "success": "Berhasil", "successBody": "Perubahan Anda sudah disimpan.", "warning": "Jadwal pemeliharaan", "warningBody": "Sistem akan diperbarui malam ini pukul 22.00 WIB.", "progress": "Sisa waktu SLA", "empty": "Tidak ada hasil", "emptyBody": "Coba kata kunci lain atau ubah filter Anda.", "clear": "Hapus filter", "loading": "Memuat" }
+}

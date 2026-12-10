@@ -1,0 +1,46 @@
+# Reverse proxy: satu origin untuk web dan API (cookie sesi aman, tanpa CORS).
+# Mode default = di belakang Cloudflare Tunnel (cloudflared) sehingga Caddy hanya menerima
+# HTTP dari jaringan internal. Untuk server client dengan domain langsung, set
+# SITE_ADDRESS=domain.client dan HAPUS blok trusted_proxies di bawah.
+{
+	servers {
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Endpoint unggah: batas 26 MB (batas keras lampiran 25 MB). Nama rute final ditentukan di P-02.
+	handle /api/attachments* {
+		request_body {
+			max_size 26MB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle /healthz {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
