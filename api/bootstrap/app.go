@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"os"
+	"strings"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -30,6 +33,9 @@ func Options() laravel.Options {
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Web.Append(auth.Session[models.User]{})
 
+			// Di belakang nginx host dan Caddy (jaringan privat/Docker): percayai X-Forwarded-*
+			// hanya dari rentang privat agar IP klien (audit, rate limit) akurat dan tidak bisa dipalsukan.
+			m.Proxies = trustedProxies()
 		},
 		Views: resources.Views,
 
@@ -43,6 +49,15 @@ func Options() laravel.Options {
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 
+		Users: []laravel.UserProvider{laravel.Users[models.User](models.Users{})},
+
 		Services: laravel.BuildServices(services.New),
 	}
+}
+
+func trustedProxies() []string {
+	if v := os.Getenv("TRUSTED_PROXIES"); v != "" {
+		return strings.Split(v, ",")
+	}
+	return []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 }
