@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ReactNode, ButtonHTMLAttributes } from "react";
 import { Check, CircleAlert, Circle, PauseCircle, XCircle, CircleDot, ArrowRightCircle, TriangleAlert, Search } from "lucide-react";
 
@@ -85,4 +86,74 @@ export function Section({ id, title, children }: { id: string; title: string; ch
       {children}
     </section>
   );
+}
+
+/* ---------- P-01: kontrol formulir umum ---------- */
+
+export function TextField({ label, value, onChange, type = "text", error, hint, autoComplete, required, disabled, inputMode, maxLength, name }: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; error?: string; hint?: string;
+  autoComplete?: string; required?: boolean; disabled?: boolean; inputMode?: "numeric" | "text" | "email"; maxLength?: number; name?: string;
+}) {
+  const id = useId();
+  const border = error ? "border-danger" : "border-line";
+  const describedBy = error ? `${id}-err` : hint ? `${id}-hint` : undefined;
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-sm font-medium">{label}{required && <span aria-hidden className="text-danger"> *</span>}</label>
+      <input id={id} name={name} type={type} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete}
+        required={required} disabled={disabled} inputMode={inputMode} maxLength={maxLength}
+        aria-invalid={!!error} aria-describedby={describedBy}
+        className={`layer-inset w-full rounded-md border-2 px-3 py-2 disabled:opacity-60 ${border}`} />
+      {error ? (
+        <p id={`${id}-err`} role="alert" className="mt-1 flex items-center gap-1 text-sm text-danger"><CircleAlert size={16} aria-hidden />{error}</p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="mt-1 text-sm text-muted">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+export function SelectField({ label, value, onChange, options, error, disabled }: {
+  label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; error?: string; disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-sm font-medium">{label}</label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} aria-invalid={!!error}
+        className={`layer-inset w-full rounded-md border-2 px-3 py-2 ${error ? "border-danger" : "border-line"}`}>
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      {error && <p role="alert" className="mt-1 flex items-center gap-1 text-sm text-danger"><CircleAlert size={16} aria-hidden />{error}</p>}
+    </div>
+  );
+}
+
+export function Notice({ kind = "error", children }: { kind?: "error" | "success" | "info"; children: ReactNode }) {
+  const cls = kind === "error" ? "border-danger" : kind === "success" ? "border-success" : "border-warning";
+  const Icon = kind === "success" ? Check : kind === "error" ? CircleAlert : TriangleAlert;
+  const color = kind === "error" ? "text-danger" : kind === "success" ? "text-success" : "text-warning";
+  return (
+    <div role={kind === "error" ? "alert" : "status"} className={`layer-raised flex items-start gap-2 rounded-lg border-l-4 p-3 text-sm ${cls}`}>
+      <Icon size={18} className={`mt-0.5 shrink-0 ${color}`} aria-hidden /><div>{children}</div>
+    </div>
+  );
+}
+
+export function Card({ title, children, actions }: { title?: string; children: ReactNode; actions?: ReactNode }) {
+  return (
+    <section className="layer-raised rounded-xl p-5">
+      {(title || actions) && (
+        <div className="mb-4 flex items-center justify-between gap-3">
+          {title && <h2 className="text-xl font-semibold">{title}</h2>}
+          {actions}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Spinner({ label }: { label: string }) {
+  return <p role="status" className="skeleton inline-block px-4 py-2 text-sm text-fg">{label}</p>;
 }

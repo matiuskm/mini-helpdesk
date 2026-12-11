@@ -7,6 +7,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import type { Metadata } from "next";
 import { routing } from "@/i18n/routing";
 import { THEME_COOKIE, parseTheme } from "@/lib/theme";
+import { AuthProvider } from "@/lib/auth";
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -26,7 +27,7 @@ export default async function RootLayout({ children, params }: { children: React
   return (
     <html lang={locale} data-theme={theme}>
       <body>
-        <NextIntlClientProvider>{children}</NextIntlClientProvider>
+        <NextIntlClientProvider><AuthProvider initialTheme={theme}>{children}</AuthProvider></NextIntlClientProvider>
       </body>
     </html>
   );

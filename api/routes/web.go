@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/admin"
 	"app/handlers/authh"
 	"app/internal/guard"
 )
@@ -37,6 +38,36 @@ func Web(route *routing.Router, cfg *config.Config) {
 		a.Get("/auth/sessions", authh.ListSessions)
 		a.Post("/auth/sessions/revoke", authh.RevokeSession)
 		a.Post("/auth/logout-all", authh.LogoutAll)
+	})
+
+	// --- Khusus Admin (role dicek di backend; non-Admin mendapat 403) ---
+	api.Middleware(auth.Authenticate{}, mustChangeOK, guard.Admin()).Prefix("/admin").Group(func(a *routing.Router) {
+		a.Get("/users", admin.ListUsers)
+		a.Post("/users", admin.CreateUser)
+		a.Post("/users/import", admin.ImportUsers)
+		a.Get("/users/{id}", admin.GetUser)
+		a.Patch("/users/{id}", admin.UpdateUser)
+		a.Post("/users/{id}/deactivate", admin.Deactivate)
+		a.Post("/users/{id}/activate", admin.Activate)
+		a.Post("/users/{id}/reset-password", admin.ResetPassword)
+		a.Post("/users/{id}/reset-2fa", admin.Reset2FA)
+
+		a.Get("/departments", admin.ListDepartments)
+		a.Post("/departments", admin.CreateDepartment)
+		a.Patch("/departments/{id}", admin.UpdateDepartment)
+		a.Delete("/departments/{id}", admin.DeleteDepartment)
+
+		a.Get("/teams", admin.ListTeams)
+		a.Post("/teams", admin.CreateTeam)
+		a.Get("/teams/{id}", admin.GetTeam)
+		a.Patch("/teams/{id}", admin.UpdateTeam)
+		a.Delete("/teams/{id}", admin.DeleteTeam)
+		a.Post("/teams/{id}/members", admin.SetMember)
+		a.Delete("/teams/{id}/members/{user_id}", admin.RemoveMember)
+
+		a.Get("/audit-logs", admin.ListAudit)
+		a.Get("/settings/security", admin.GetSecuritySettings)
+		a.Put("/settings/security", admin.PutSecuritySettings)
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

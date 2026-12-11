@@ -4,6 +4,9 @@
 package accounts
 
 import (
+	"runtime"
+	"sync"
+
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"golang.org/x/crypto/bcrypt"
 	"math/big"
 	"strings"
 
@@ -96,16 +100,20 @@ type NewUser struct {
 	DepartmentID, ManagerID *uuid.UUID
 	Location, Phone         *string
 	Locale, Timezone        string
+	// PasswordHash (opsional): hash yang sudah dihitung sebelumnya (impor massal).
+	PasswordHash string
 }
 
 func Create(ctx context.Context, in NewUser) (*models.User, string, error) {
-	temp, err := TempPassword()
-	if err != nil {
-		return nil, "", err
-	}
-	hashed, err := hash.Make(ctx, temp)
-	if err != nil {
-		return nil, "", err
+	temp, hashed := "", in.PasswordHash
+	if hashed == "" {
+		var err error
+		if temp, err = TempPassword(); err != nil {
+			return nil, "", err
+		}
+		if hashed, err = hash.Make(ctx, temp); err != nil {
+			return nil, "", err
+		}
 	}
 	locale := in.Locale
 	if locale == "" {
@@ -207,4 +215,53 @@ var ErrLastAdmin = errors.New("accounts: harus tersisa minimal satu admin aktif"
 // ActiveAdminsExcept menghitung admin aktif selain userID (untuk mencegah kunci-diri).
 func ActiveAdminsExcept(ctx context.Context, userID uuid.UUID) (int64, error) {
 	return db.SelectOne[int64](ctx, `SELECT count(*) FROM users WHERE role = 'admin' AND is_active AND id <> ?::uuid`, userID.String())
+}
+
+// BulkTempCost adalah biaya bcrypt untuk password sementara hasil impor massal.
+// Password sementara berentropi ~93 bit dan wajib diganti pada login pertama, jadi cost 10
+// tetap aman terhadap tebakan, sementara cost 12 membuat impor 500 baris memakan >2 menit
+// di server kecil. Setelah pengguna mengganti password, hash disimpan dengan BCRYPT_ROUNDS (12).
+const BulkTempCost = 10
+
+type TempCred struct{ Password, Hash string }
+
+// PrepareTempCredentials membuat n password sementara + hash-nya secara paralel (di luar transaksi DB).
+func PrepareTempCredentials(n int) ([]TempCred, error) {
+	out := make([]TempCred, n)
+	workers := runtime.NumCPU()
+	if workers < 1 {
+		workers = 1
+	}
+	var wg sync.WaitGroup
+	var firstErr error
+	var mu sync.Mutex
+	jobs := make(chan int)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				pw, err := TempPassword()
+				var h []byte
+				if err == nil {
+					h, err = bcrypt.GenerateFromPassword([]byte(pw), BulkTempCost)
+				}
+				if err != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					mu.Unlock()
+					continue
+				}
+				out[i] = TempCred{Password: pw, Hash: string(h)}
+			}
+		}()
+	}
+	for i := 0; i < n; i++ {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	return out, firstErr
 }

@@ -49,3 +49,8 @@ func enrollWithCodes(t testing.TB, c *laraveltest.Client, email string) (string,
 	e := b.PostJSON("/api/auth/2fa/enable", map[string]string{"code": currentCode(t, s.Secret, 0)}).AssertOK().JSON[enableResp]()
 	return s.Secret, e.Codes
 }
+
+// as membuat klien yang bertindak sebagai pengguna dengan sesi yang sah (login_at diisi).
+func as(c *laraveltest.Client, u models.User) *laraveltest.Client {
+	return c.ActingAs(&u).WithSession(map[string]any{"login_at": time.Now().Unix()})
+}

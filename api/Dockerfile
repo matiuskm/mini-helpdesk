@@ -5,7 +5,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/app .
+# GOMAXPROCS/-p/GOGC rendah: server dev RAM 2 GB, compile Go tidak boleh membuat VM thrashing.
+RUN GOMAXPROCS=1 GOGC=50 CGO_ENABLED=0 go build -p 1 -trimpath -buildvcs=false -ldflags="-s -w" -o /out/app .
 
 FROM alpine:3.25.0
 RUN apk add --no-cache ca-certificates tzdata \

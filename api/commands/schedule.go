@@ -6,6 +6,5 @@ import (
 	"go.laravel.com/schedule"
 )
 
-func Schedule(ctx context.Context, s *schedule.Schedule) {
-	s.Command("inspire").Hourly()
-}
+// Tugas terjadwal ditambahkan di P-03 (SLA, eskalasi, retensi, backup).
+func Schedule(ctx context.Context, s *schedule.Schedule) {}
