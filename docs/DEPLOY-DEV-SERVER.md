@@ -22,3 +22,12 @@ Pelajaran penting:
 3. Buat dulu `conf.d/default.conf` kosong agar server `localhost` bawaan nginx.org tidak mengambil alih port 80.
 4. Urutan aman: backup `/etc/nginx` → hentikan nginx → pasang paket (blok auto-start lewat `policy-rc.d`) → pulihkan `nginx.conf` → `nginx -t` → start → cek semua site → rollback otomatis bila ada yang gagal (`apt install nginx=1.24.0-2ubuntu7.21 nginx-common=1.24.0-2ubuntu7.21 --allow-downgrades`).
 5. Jeda layanan sekitar 10–20 detik.
+
+## Catatan server dev baru (2026-12-11)
+- Spesifikasi: 2 vCPU, 4 GB RAM, swap 2 GB (`swappiness=20`), Ubuntu 24.04. Server lama tetap sebagai cadangan sampai server baru lolos tes.
+- Pengaman memori: earlyoom (`-m 5 -s 10`, `--avoid` sshd/dockerd/containerd/nginx/systemd/fail2ban-server). Build image selalu satu per satu: `DOCKER_BUILDKIT=0 docker build --memory 1500m --memory-swap 1500m -t helpdesk-<api|web>:dev ./<api|web>`, lalu `docker compose up -d --no-build` (jangan `up --build`: BuildKit tidak menghormati batas memori).
+- Upgrade nginx 1.24 -> 1.30.9 dikerjakan saat belum ada site lain, dengan urutan aman di atas. Jebakan baru: `needrestart` menampilkan dialog whiptail ("Pending kernel upgrade") yang menggantung `apt-get` non-interaktif; jalankan dengan `NEEDRESTART_MODE=a` atau tutup dialognya.
+- Sertifikat: `certbot certonly --webroot -w /var/www/html` (tanpa downtime; location ACME di config site memakai root yang sama). Didaftarkan tanpa email.
+- `.env` butuh `HELPDESK_APP_DB_PASSWORD` (hex 64) selain secret lain; `PROXY_HTTP_PORT=8088`, `PROXY_HTTPS_PORT=8443`. Jangan menampilkan atau meng-commit `.env`.
+- Service `migrate` harus memakai `migrate --force` (production mode menolak tanpa konfirmasi).
+- Setelah `usermod -aG docker`, sesi lama belum punya grup baru; pakai `sg docker -c '...'` atau login ulang.

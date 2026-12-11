@@ -15,3 +15,6 @@ bin/
 /api/storage/
 *.log
 .DS_Store
+
+# graphify (graf kode lokal)
+graphify-out/
