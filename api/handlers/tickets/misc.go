@@ -305,8 +305,15 @@ func parseSpentOn(in tk.In, def time.Time) (string, bool) {
 	if !ok || !dateRe.MatchString(v) {
 		return "", false
 	}
-	_, err := time.Parse("2006-01-02", v)
-	return v, err == nil
+	d, err := time.Parse("2006-01-02", v)
+	if err != nil {
+		return "", false
+	}
+	today, _ := time.Parse("2006-01-02", def.In(time.FixedZone("WIB", 7*3600)).Format("2006-01-02"))
+	if d.After(today) || d.Before(today.AddDate(-1, 0, 0)) { // masa depan / lebih dari 1 tahun lalu
+		return "", false
+	}
+	return v, true
 }
 
 func AddTime(r *web.Request) *web.Response {

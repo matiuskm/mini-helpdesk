@@ -89,8 +89,18 @@ func TestF03_WatcherReadOnly(t *testing.T) {
 	id := tk.Ticket.ID
 	w.b.GetJSON("/api/tickets/" + id).AssertStatus(404)
 	w.b.PostJSON("/api/tickets/"+id+"/watchers", map[string]any{"user_id": w.empB.ID.String()}).AssertStatus(404)
-	w.a.PostJSON("/api/tickets/"+id+"/watchers", map[string]any{"email": w.empB.Email}).AssertCreated()
-	w.a.PostJSON("/api/tickets/"+id+"/watchers", map[string]any{"user_id": w.agent.ID.String()}).AssertStatus(422) // Employee tak boleh menambah staf
+	w.a.PostJSON("/api/tickets/"+id+"/watchers", map[string]any{"email": w.empB.Email}).AssertStatus(202)
+	// R1: respons identik untuk email tak ada / staf / format salah (tanpa oracle), dan staf tidak ikut ditambahkan.
+	for _, body := range []map[string]any{{"email": "tidak-ada@kantor.id"}, {"user_id": w.agent.ID.String()}, {"email": w.agent.Email}, {"user_id": "bukan-uuid"}, {}} {
+		r := w.a.PostJSON("/api/tickets/"+id+"/watchers", body).AssertStatus(202)
+		if got := dump(r.JSON[map[string]any]()); got != `{"status":"ok"}` {
+			t.Fatalf("respons beda: %s", got)
+		}
+	}
+	if n, _ := db.SelectOne[int](c.Context(), `SELECT count(*) FROM ticket_watchers WHERE ticket_id = ?::uuid`, id); n != 1 {
+		t.Fatalf("watcher = %d, harus 1 (hanya empB)", n)
+	}
+	w.ag.PostJSON("/api/tickets/"+id+"/watchers", map[string]any{"email": "tidak-ada@kantor.id"}).AssertStatus(422) // staf: pakai directory
 	w.b.GetJSON("/api/tickets/" + id).AssertOK()
 	if l := w.b.GetJSON("/api/tickets?watching=1").AssertOK().JSON[listBody](); len(l.Data) != 1 {
 		t.Fatal("daftar watching kosong")

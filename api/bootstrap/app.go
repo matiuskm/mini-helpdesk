@@ -18,6 +18,7 @@ import (
 	"app/database/seeders"
 	"app/handlers/attach"
 	"app/internal/apierr"
+	"app/internal/inputguard"
 	"app/internal/lazysession"
 	"app/jobs"
 	"app/listeners"
@@ -44,6 +45,8 @@ func Options() laravel.Options {
 				}
 			}
 			m.Web.Append(auth.Session[models.User]{})
+			// Tolak byte NUL di semua input /api (Postgres menolaknya dengan 500 bila lolos).
+			m.Web.Prepend(inputguard.Guard{})
 			// Unggah lampiran dibaca sebagai stream oleh handler, bukan di-parse framework (F-05, FR-34).
 			m.Web.Prepend(attach.StreamBody{})
 

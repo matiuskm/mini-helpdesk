@@ -21,8 +21,10 @@
 		-Server
 	}
 
-	# Endpoint unggah: batas 26 MB (batas keras lampiran 25 MB). Nama rute final ditentukan di P-02.
-	handle /api/attachments* {
+	# Endpoint unggah lampiran: batas 26 MB (batas keras lampiran 25 MB). Rute final P-02:
+	# POST /api/tickets/{id}/attachments (+ /api/attachments/* untuk unduh/kuota). Rute lain tetap 2 MB.
+	@upload path_regexp upload ^/api/(attachments(/.*)?|tickets/[^/]+/attachments/?)$
+	handle @upload {
 		request_body {
 			max_size 26MB
 		}

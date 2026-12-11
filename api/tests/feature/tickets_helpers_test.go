@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/webtest"
 
 	"app/database/factories"
 	"app/models"
@@ -84,4 +85,21 @@ func newWorld(t *testing.T, c *laraveltest.Client) *world {
 	w.ag, w.ag2 = as(c.NewBrowser(), w.agent), as(c.NewBrowser(), w.agent2)
 	w.ld, w.ad = as(c.NewBrowser(), w.lead), as(c.NewBrowser(), w.admin)
 	return w
+}
+
+type testClient = laraveltest.Client
+type testResp = webtest.Response
+
+func callT(cl *laraveltest.Client, method, path string, body map[string]any) *webtest.Response {
+	switch method {
+	case "POST":
+		return cl.PostJSON(path, body)
+	case "PATCH":
+		return cl.PatchJSON(path, body)
+	case "PUT":
+		return cl.PutJSON(path, body)
+	case "DELETE":
+		return cl.DeleteJSON(path, body)
+	}
+	return cl.GetJSON(path)
 }

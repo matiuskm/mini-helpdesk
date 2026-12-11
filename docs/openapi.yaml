@@ -175,6 +175,8 @@ paths:
   # Employee tidak pernah menerima catatan internal, watcher staf, tag, waktu kerja, atau event internal (serialisasi terpisah).
   # Enum: type incident|request|question; impact/urgency 1=Tinggi 2=Sedang 3=Rendah; priority 1..4 (P1..P4);
   # status new|open|pending|resolved|closed|cancelled (`in_progress` diterima sebagai alias `open`); pending_reason requester|third_party.
+  # Semua input /api ditolak 422 `validation.invalid_characters` bila berisi byte NUL (body JSON/form, query, path, header); multipart tidak dipindai.
+  # `spent_on` entri waktu: tidak boleh masa depan atau > 1 tahun lalu (422 fields.spent_on=invalid).
   # Kode validasi (fields): required, invalid, too_long, taken, forbidden, not_found, reason_required, max_100.
   # Kode galat domain: ticket.invalid_transition 409, ticket.reopen_window_expired 409 (saran: buat tiket baru), ticket.not_new 409,
   # ticket.pending_reason_required 422, ticket.merge_invalid 409, bulk.too_many 422, comment.edit_window_expired 409,
@@ -243,7 +245,7 @@ paths:
     post: { summary: "Admin menarik komentar (soft-retract, alasan wajib, diaudit)", requestBody: { content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string } } } } } }, responses: { "200": { description: "{comment}" }, "403": { $ref: "#/components/responses/Error" } } }
   /api/tickets/{id}/watchers:
     get: { summary: "Daftar watcher (Employee hanya watcher non-staf)", responses: { "200": { description: "{data:[{user_id,name,email,added_at}]}" } } }
-    post: { summary: "Tambah watcher {user_id | email}; Employee pemohon hanya boleh menambah pengguna ber-role employee", responses: { "201": { description: OK }, "422": { $ref: "#/components/responses/Error" } } }
+    post: { summary: "Tambah watcher {user_id | email}. Staf: 201 + daftar, 422 bila tidak valid. Employee pemohon: SELALU 202 {status:ok} identik (tanpa oracle keberadaan email; watcher ditambahkan hanya bila akun employee aktif ada), 20 req/menit -> 429", responses: { "201": { description: OK }, "202": { description: Diterima }, "422": { $ref: "#/components/responses/Error" } } }
   /api/tickets/{id}/watchers/{user_id}:
     delete: { summary: "Hapus watcher (staf, pemohon, atau watcher itu sendiri)", responses: { "200": { description: OK } } }
   /api/tickets/{id}/links:

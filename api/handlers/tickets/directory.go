@@ -89,27 +89,33 @@ type userEntry struct {
 	Department *string   `json:"department" db:"department"`
 }
 
-// Batas laju sederhana per pengguna (cegah enumerasi email lewat picker): 30 permintaan/menit.
+// Batas laju sederhana per pengguna, per jendela 1 menit (di memori proses).
+type hitMap struct {
+	mu   sync.Mutex
+	hits map[uuid.UUID][]time.Time
+}
+
 var (
-	dirMu   sync.Mutex
-	dirHits = map[uuid.UUID][]time.Time{}
+	dirHits     = &hitMap{hits: map[uuid.UUID][]time.Time{}}
+	watcherHits = &hitMap{hits: map[uuid.UUID][]time.Time{}}
 )
 
-func dirAllow(id uuid.UUID, now time.Time) bool {
-	dirMu.Lock()
-	defer dirMu.Unlock()
+func rateAllow(m *hitMap, id uuid.UUID, limit int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
 	cut := now.Add(-time.Minute)
-	h := dirHits[id][:0]
-	for _, t := range dirHits[id] {
+	h := m.hits[id][:0]
+	for _, t := range m.hits[id] {
 		if t.After(cut) {
 			h = append(h, t)
 		}
 	}
-	if len(h) >= 30 {
-		dirHits[id] = h
+	if len(h) >= limit {
+		m.hits[id] = h
 		return false
 	}
-	dirHits[id] = append(h, now)
+	m.hits[id] = append(h, now)
 	return true
 }
 
@@ -119,7 +125,7 @@ func ListDirectoryUsers(r *web.Request) *web.Response {
 	if bad != nil {
 		return bad
 	}
-	if !dirAllow(u.ID, time.Now()) {
+	if !rateAllow(dirHits, u.ID, 30) {
 		return apierr.Locked("auth.too_many_attempts", 60)
 	}
 	s := strings.TrimSpace(r.URL.Query().Get("q"))

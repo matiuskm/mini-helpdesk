@@ -522,19 +522,48 @@ func AddWatcher(r *web.Request) *web.Response {
 	if bad != nil {
 		return bad
 	}
-	target, present, ok := in.UUID("user_id")
-	if !present {
-		email, p, _ := in.String("email")
-		if p {
+	u := me(r)
+	resolve := func() *uuid.UUID {
+		if t, present, ok := in.UUID("user_id"); present {
+			if ok {
+				return t
+			}
+			return nil
+		}
+		if email, p, ok := in.String("email"); p && ok {
 			email = strings.ToLower(strings.TrimSpace(email))
 			if s, err := db.SelectOne[string](r, `SELECT id::text FROM users WHERE email = ? AND is_active`, email); err == nil {
 				if x, err := uuid.Parse(s); err == nil {
-					target, ok = &x, true
+					return &x
 				}
 			}
 		}
+		return nil
 	}
-	if !ok || target == nil {
+	target := resolve()
+	if !tk.IsStaff(u) {
+		// Employee: respons identik untuk akun ada/tidak/staf (tanpa oracle keberadaan email) + batas laju.
+		if !rateAllow(watcherHits, u.ID, 20) {
+			return apierr.Locked("auth.too_many_attempts", 60)
+		}
+		if resp := mutate(r, id, func(ctx context.Context, u models.User, t *tk.Ticket) ([]audit.Entry, error) {
+			if !t.IsRequester(u) {
+				return nil, tk.ErrForbidden
+			}
+			if target != nil {
+				if err := tk.AddWatcher(ctx, u, t, *target); err != nil {
+					if f, isF := tk.AsFail(err); !isF || f.Status != 422 {
+						return nil, err
+					}
+				}
+			}
+			return nil, nil
+		}); resp != nil {
+			return resp
+		}
+		return web.JSON(map[string]string{"status": "ok"}).WithStatus(202)
+	}
+	if target == nil {
 		return apierr.Invalid(map[string]string{"user": "invalid"})
 	}
 	if resp := mutate(r, id, func(ctx context.Context, u models.User, t *tk.Ticket) ([]audit.Entry, error) {
@@ -542,7 +571,7 @@ func AddWatcher(r *web.Request) *web.Response {
 	}); resp != nil {
 		return resp
 	}
-	return web.JSON(map[string]any{"data": watchersOf(r, id, tk.IsStaff(me(r)))}).WithStatus(201)
+	return web.JSON(map[string]any{"data": watchersOf(r, id, true)}).WithStatus(201)
 }
 
 func RemoveWatcher(r *web.Request) *web.Response {
