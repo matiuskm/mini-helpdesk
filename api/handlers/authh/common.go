@@ -17,6 +17,7 @@ import (
 	"app/internal/accounts"
 	"app/internal/audit"
 	"app/internal/guard"
+	"app/internal/lazysession"
 	"app/models"
 )
 
@@ -61,6 +62,7 @@ func burnPassword(r *web.Request, password string) {
 }
 
 func setPre(r *web.Request, u *models.User, mode string) {
+	lazysession.Persist(r) // tahap pra-auth wajib tersimpan walau belum login penuh
 	s := r.Session()
 	s.Put(preUID, u.ID.String())
 	s.Put(preExp, date.Now(r).Add(preTTL).Unix())

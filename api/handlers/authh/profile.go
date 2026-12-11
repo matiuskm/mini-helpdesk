@@ -10,12 +10,12 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
-	"go.laravel.com/rate"
 	"go.laravel.com/web"
 
 	"app/internal/accounts"
 	"app/internal/apierr"
 	"app/internal/audit"
+	"app/internal/lockout"
 	"app/internal/passwordpolicy"
 	"app/models"
 )
@@ -38,10 +38,10 @@ func ChangePassword(r *web.Request) *web.Response {
 		return resp
 	}
 	if !hash.Check(form.CurrentPassword, u.Password) {
-		_ = rate.Hit(r, key, rate.Per(lockMax, lockWindow))
+		hit(r, key)
 		return apierr.New(401, "auth.invalid_credentials")
 	}
-	_ = rate.Clear(r, key)
+	lockout.Clear(r, key)
 
 	if code := passwordpolicy.Check(form.NewPassword, u.Email, u.Name); code != "" {
 		return apierr.Invalid(map[string]string{"new_password": code})

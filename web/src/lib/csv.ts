@@ -55,3 +55,9 @@ export function previewCsv(raw: string): CsvPreview {
   }
   return { delimiter, headers, missing, rows, rowCount: rows.length, tooMany: rows.length > IMPORT_MAX_ROWS, duplicates: [...dup], unknownColumns };
 }
+
+/** Jumlah baris yang mengisi kolom role (untuk akun yang sudah ada, ini MENGUBAH role; kosong = tidak diubah). */
+export function rowsSettingRole(p: CsvPreview): number {
+  const i = p.headers.indexOf("role");
+  return i < 0 ? 0 : p.rows.filter((r) => (r[i] ?? "").trim() !== "").length;
+}

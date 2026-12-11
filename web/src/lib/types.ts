@@ -17,5 +17,7 @@ export type OneTimeCredential = { email?: string; token?: string; expires_at?: s
 export type ImportRowError = { line: number; email: string; field: string; code: string };
 export type ImportResult = {
   total: number; valid: number; created: number; updated: number; skipped?: number;
-  errors: ImportRowError[]; dry_run: boolean; new_users?: (OneTimeCredential & { email: string })[];
+  errors: ImportRowError[]; dry_run: boolean;
+  /** Opsional: bila server menyediakannya pada dry_run, baris yang mengubah role akun yang sudah ada. */
+  role_changes?: { line: number; email: string; from: string; to: string }[]; new_users?: (OneTimeCredential & { email: string })[];
 };

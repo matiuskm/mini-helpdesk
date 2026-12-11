@@ -132,7 +132,9 @@
   "security": "Keamanan",
   "admin": "Administrasi",
   "menu": "Menu utama",
-  "design": "Panduan UI"
+  "design": "Panduan UI",
+  "openMenu": "Buka menu",
+  "closeMenu": "Tutup menu"
  },
  "home": {
   "welcome": "Selamat datang, {name}",
@@ -329,7 +331,13 @@
   "editTeam": "Ubah tim",
   "noMembers": "Belum ada anggota.",
   "teamsEmpty": "Belum ada tim",
-  "teamsEmptyBody": "Buat tim IT pertama, lalu tambahkan anggota."
+  "teamsEmptyBody": "Buat tim IT pertama, lalu tambahkan anggota.",
+  "importFormat": "Format CSV",
+  "importFormatBody": "Baris pertama adalah header. Kolom wajib: email, name. Kolom opsional: role, department (kode departemen), manager_email, location, phone, locale. Pemisah koma atau titik koma.",
+  "importRoleNote": "Kolom role boleh kosong: untuk akun yang sudah ada, role kosong berarti role TIDAK diubah; untuk akun baru dipakai role Employee. Mengubah role akun Anda sendiri ditolak.",
+  "importRoleWarn": "{count} baris mengisi role. Untuk email yang sudah terdaftar, role akan DIUBAH.",
+  "importRoleChanges": "Baris yang mengubah role akun yang sudah ada",
+  "importRoleChange": "baris {line}: {email} ({from} menjadi {to})"
  },
  "errors": {
   "unknown": "Terjadi kesalahan. Coba lagi.",
@@ -349,7 +357,8 @@
    "2fa_not_enabled": "2FA belum aktif.",
    "2fa_required": "2FA wajib untuk akun Anda dan tidak bisa dimatikan.",
    "2fa_setup_required": "Mulai penyiapan 2FA dari awal.",
-   "invalid_reset_token": "Tautan tidak valid atau sudah kedaluwarsa. Minta tautan baru."
+   "invalid_reset_token": "Tautan tidak valid atau sudah kedaluwarsa. Minta tautan baru.",
+   "csrf_mismatch": "Sesi kedaluwarsa. Muat ulang halaman lalu coba lagi."
   },
   "user": {
    "cannot_deactivate_self": "Anda tidak dapat menonaktifkan akun sendiri.",
@@ -380,6 +389,7 @@
   "password_common": "Password terlalu umum atau pernah bocor.",
   "password_contains_identity": "Tidak boleh memuat email atau nama Anda.",
   "password_repetitive": "Terlalu berpola atau berulang.",
-  "password_reused": "Pernah dipakai (5 password terakhir)."
+  "password_reused": "Pernah dipakai (5 password terakhir).",
+  "cannot_change_own_role": "Tidak bisa mengubah role akun sendiri."
  }
 }

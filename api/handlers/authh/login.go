@@ -2,6 +2,7 @@ package authh
 
 import (
 	"errors"
+	"log/slog"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/hash"
@@ -12,6 +13,7 @@ import (
 	"app/internal/accounts"
 	"app/internal/apierr"
 	"app/internal/audit"
+	"app/internal/lockout"
 	"app/models"
 )
 
@@ -20,15 +22,23 @@ type loginForm struct {
 	Password string `json:"password"`
 }
 
+// blocked mengembalikan 429 bila kunci masih berlaku (retry_after = sisa detik sebenarnya).
 func blocked(r *web.Request, key string) *web.Response {
-	_, err := rate.Check(r, key, rate.Per(lockMax, lockWindow))
-	if err == nil {
-		return nil
+	left, err := lockout.Check(r, key)
+	if err != nil {
+		return web.Fail(err)
 	}
-	if tooMany, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok {
-		return apierr.Locked("auth.too_many_attempts", int(tooMany.RetryAfter.Seconds())+1)
+	if left > 0 {
+		return apierr.Locked("auth.too_many_attempts", left)
 	}
-	return web.Fail(err)
+	return nil
+}
+
+// hit mencatat satu kegagalan untuk key (kebijakan akun: 5 gagal -> kunci tetap 15 menit).
+func hit(r *web.Request, key string) {
+	if _, err := lockout.Fail(r, key, lockout.Account); err != nil {
+		slog.ErrorContext(r, "lockout gagal dicatat", "error", err)
+	}
 }
 
 // Login memeriksa email+password (FR-01, FR-03). Hasilnya salah satu dari:
@@ -53,7 +63,11 @@ func Login(r *web.Request) *web.Response {
 	}
 
 	// Batas per akun: 5 gagal -> 15 menit, berlaku sama untuk email terdaftar maupun tidak.
-	failKey := "login-fail:" + email
+	failKey := lockout.LoginKey(email)
+	ipKey := lockout.IPKey(r.IP())
+	if resp := blocked(r, ipKey); resp != nil {
+		return resp
+	}
 	if resp := blocked(r, failKey); resp != nil {
 		return resp
 	}
@@ -70,17 +84,21 @@ func Login(r *web.Request) *web.Response {
 	}
 
 	if !valid {
-		_ = rate.Hit(r, failKey, rate.Per(lockMax, lockWindow))
+		left, err := lockout.Fail(r, failKey, lockout.Account)
+		if err != nil {
+			return web.Fail(err)
+		}
+		_, _ = lockout.Fail(r, ipKey, lockout.PerIP) // batas per IP lebih longgar
 		meta := map[string]any{"email": truncate(email, 120)}
 		audit.Log(r, audit.Entry{Action: audit.LoginFailed, Meta: meta})
-		if resp := blocked(r, failKey); resp != nil { // baru saja mencapai batas
+		if left > 0 { // baru saja mencapai batas
 			audit.Log(r, audit.Entry{Action: audit.LoginLocked, Meta: meta})
-			return resp
+			return apierr.Locked("auth.too_many_attempts", left)
 		}
 		return apierr.New(401, "auth.invalid_credentials")
 	}
 
-	_ = rate.Clear(r, failKey)
+	lockout.Clear(r, failKey)
 	requireAll := accounts.RequireTwoFactorForAll(r)
 
 	switch {

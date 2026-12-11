@@ -132,7 +132,9 @@
   "security": "Security",
   "admin": "Administration",
   "menu": "Main menu",
-  "design": "UI guide"
+  "design": "UI guide",
+  "openMenu": "Open menu",
+  "closeMenu": "Close menu"
  },
  "home": {
   "welcome": "Welcome, {name}",
@@ -329,7 +331,13 @@
   "editTeam": "Edit team",
   "noMembers": "No members yet.",
   "teamsEmpty": "No teams yet",
-  "teamsEmptyBody": "Create the first IT team, then add members."
+  "teamsEmptyBody": "Create the first IT team, then add members.",
+  "importFormat": "CSV format",
+  "importFormatBody": "The first row is the header. Required columns: email, name. Optional columns: role, department (department code), manager_email, location, phone, locale. Comma or semicolon separated.",
+  "importRoleNote": "The role column may be empty: for existing accounts an empty role means the role is NOT changed; new accounts get the Employee role. Changing your own role is rejected.",
+  "importRoleWarn": "{count} rows set a role. For emails that already exist, the role will be CHANGED.",
+  "importRoleChanges": "Rows that change the role of existing accounts",
+  "importRoleChange": "line {line}: {email} ({from} to {to})"
  },
  "errors": {
   "unknown": "Something went wrong. Please try again.",
@@ -349,7 +357,8 @@
    "2fa_not_enabled": "2FA is not on.",
    "2fa_required": "2FA is required for your account and cannot be turned off.",
    "2fa_setup_required": "Start the 2FA setup again.",
-   "invalid_reset_token": "This link is invalid or has expired. Request a new one."
+   "invalid_reset_token": "This link is invalid or has expired. Request a new one.",
+   "csrf_mismatch": "Session expired. Reload the page and try again."
   },
   "user": {
    "cannot_deactivate_self": "You cannot deactivate your own account.",
@@ -380,6 +389,7 @@
   "password_common": "This password is too common or was leaked.",
   "password_contains_identity": "Must not contain your email or name.",
   "password_repetitive": "Too repetitive or patterned.",
-  "password_reused": "Used before (last 5 passwords)."
+  "password_reused": "Used before (last 5 passwords).",
+  "cannot_change_own_role": "You cannot change your own role."
  }
 }

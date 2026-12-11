@@ -3,8 +3,11 @@
 package apierr
 
 import (
+	"errors"
 	"net/http"
+	"strings"
 
+	"go.laravel.com/middleware"
 	"go.laravel.com/web"
 )
 
@@ -49,4 +52,27 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+// RenderFramework menyeragamkan galat dari lapisan framework (401/403/404/405 dan CSRF) pada
+// jalur /api ke bentuk {"error":{"code":...}}. Kode yang sudah dipakai frontend tidak berubah.
+// Galat lain (422 validasi, 429, 5xx) dibiarkan ke perenderan bawaan.
+func RenderFramework(r *web.Request, err error) *web.Response {
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		return nil
+	}
+	if errors.Is(err, middleware.ErrCSRFTokenMismatch) {
+		return New(http.StatusForbidden, "auth.csrf_mismatch").WithHeader("X-Csrf-Error", "token-mismatch")
+	}
+	switch web.StatusOf(err) {
+	case http.StatusUnauthorized:
+		return Unauthorized()
+	case http.StatusForbidden:
+		return Forbidden()
+	case http.StatusNotFound:
+		return NotFound()
+	case http.StatusMethodNotAllowed:
+		return New(http.StatusMethodNotAllowed, "method_not_allowed")
+	}
+	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/internal/apierr"
+	"app/internal/lazysession"
 	"app/models"
 )
 
@@ -28,6 +29,7 @@ func (a Active) Handle(r *web.Request, next web.Next) *web.Response {
 	if user == nil {
 		return apierr.Unauthorized()
 	}
+	lazysession.Persist(r) // sesi milik pengguna terautentikasi selalu disimpan
 	at, ok := r.Session().Value[int64](SessionLoginAt)
 	if !ok || date.Now(r).Sub(time.Unix(at, 0)) > MaxSession {
 		_ = auth.Logout(r)

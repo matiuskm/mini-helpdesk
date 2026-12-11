@@ -5,6 +5,7 @@ info:
   description: |
     Kontrak API (spec-first). Sesi memakai cookie HttpOnly `laravel_session`; request yang mengubah data
     wajib mengirim header `X-XSRF-TOKEN` berisi nilai cookie `XSRF-TOKEN`. Tidak ada token di sisi browser.
+    Same-origin lewat proxy: tidak ada CORS. Request anonim tidak membuat sesi di server; sesi baru dibuat saat login/pra-2FA.
 servers:
   - url: https://helpdesk-dev.zarvenio.id
 paths:
@@ -28,8 +29,10 @@ paths:
     post:
       summary: Login email + password (FR-01, FR-03)
       description: |
-        Gagal selalu `401 auth.invalid_credentials` (sama untuk email tidak terdaftar/nonaktif). 5 gagal per email
-        dalam 15 menit atau 30 percobaan/menit per IP menghasilkan `429 auth.too_many_attempts`.
+        Gagal selalu `401 auth.invalid_credentials` (sama untuk email tidak terdaftar/nonaktif). 5 gagal berturut-turut per email
+        = **kunci tetap 15 menit** sejak kegagalan ke-5 (`429 auth.too_many_attempts`, `retry_after` = sisa detik sebenarnya; percobaan
+        saat terkunci tidak memperpanjang; sukses mereset). Per IP: 30 gagal = kunci 15 menit; 30 percobaan/menit juga 429.
+        Tahap 2FA memakai pola sama (5 kode salah = kunci 15 menit untuk akun itu).
       security: []
       requestBody:
         required: true
@@ -129,7 +132,10 @@ paths:
       summary: Impor pengguna CSV (FR-09) - hanya Admin
       description: |
         Body JSON `{csv, dry_run}`. Kolom: `email`,`name` (wajib), `role`,`department` (kode),`manager_email`,`location`,`phone`,`locale`
-        (pemisah koma atau titik koma, BOM diterima). Batas: **1 MiB** dan **2000 baris** (`422 validation`
+        (pemisah koma atau titik koma, BOM diterima). `role` opsional: kosong/tidak ada kolom = akun baru `employee`, akun
+        yang ada TIDAK diubah; bila diisi divalidasi seperti PATCH dan setiap perubahan dicatat audit `user.role_changed`
+        (meta from/to/via=import). Error baris `role`: `invalid`, `cannot_change_own_role` (admin pengimpor), `last_admin`. Impor tidak
+        pernah mengubah status aktif/nonaktif. Batas: **1 MiB** dan **2000 baris** (`422 validation`
         `fields.csv` = `size` | `too_many_rows` | `missing_email_column` | `missing_name_column` | `header`). Idempotent per email:
         email yang sudah ada diperbarui (password/2FA tidak disentuh), yang baru dibuat. Baris salah dilaporkan di `errors`
         dan dilewati (`skipped`); baris valid diimpor dalam satu transaksi.
@@ -191,7 +197,7 @@ components:
         Retry-After). Kode `validation` (422) membawa `fields` (mis. `password`: `password.too_short` | `password.too_long` |
         `password.common` | `password.reused`; `csv`: `size` | `too_many_rows` | `missing_email_column` | `missing_name_column`).
         Kode lain: `auth.invalid_credentials` 401, `auth.unauthenticated` 401, `auth.session_expired` 401, `auth.forbidden` 403,
-        `auth.password_change_required` 403, `auth.invalid_2fa_code` 401, `bad_request` 400, `not_found` 404.
+        `auth.password_change_required` 403, `auth.csrf_mismatch` 403 (header X-Csrf-Error), `method_not_allowed` 405, `auth.invalid_2fa_code` 401, `bad_request` 400, `not_found` 404.
       properties:
         error:
           type: object
@@ -206,7 +212,7 @@ components:
         line: { type: integer }
         email: { type: string }
         field: { type: string }
-        code: { type: string, description: "invalid | unknown | duplicate_in_file | too_long | self | malformed" }
+        code: { type: string, description: "invalid | unknown | duplicate_in_file | too_long | self | malformed | cannot_change_own_role | last_admin" }
     ImportResult:
       type: object
       required: [total, valid, created, updated, skipped, errors, dry_run]

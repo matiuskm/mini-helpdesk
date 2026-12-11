@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"encoding/csv"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
@@ -101,18 +103,23 @@ func ImportUsers(r *web.Request) *web.Response {
 		}
 	}
 	tokens := []newUserToken{}
+	type roleChange struct{ id, from, to string }
+	var changes []roleChange
 	err = db.Transaction(r, func(ctx context.Context) error {
-		tokens = tokens[:0]
+		tokens, changes = tokens[:0], changes[:0]
 		for _, row := range rows {
 			if row.existing != nil {
-				if _, err := db.Exec(ctx, `UPDATE users SET name = ?, role = ?, department_id = ?::uuid, location = ?, phone = ?, locale = COALESCE(NULLIF(?, ''), locale), updated_at = now() WHERE id = ?::uuid`,
+				if row.Role != "" && row.Role != row.existing.Role {
+					changes = append(changes, roleChange{row.existing.ID.String(), row.existing.Role, row.Role})
+				}
+				if _, err := db.Exec(ctx, `UPDATE users SET name = ?, role = COALESCE(NULLIF(?, ''), role), department_id = ?::uuid, location = ?, phone = ?, locale = COALESCE(NULLIF(?, ''), locale), updated_at = now() WHERE id = ?::uuid`,
 					row.Name, row.Role, ptrUUID(row.deptID), ptrString(row.Location), ptrString(row.Phone), row.Locale, row.existing.ID.String()); err != nil {
 					return err
 				}
 				continue
 			}
 			u, _, err := accounts.Create(ctx, accounts.NewUser{
-				Email: row.Email, Name: row.Name, Role: row.Role, DepartmentID: row.deptID,
+				Email: row.Email, Name: row.Name, Role: cmp.Or(row.Role, models.RoleEmployee), DepartmentID: row.deptID,
 				Location: row.Location, Phone: row.Phone, Locale: row.Locale, PasswordHash: unusable,
 			})
 			if err != nil {
@@ -139,9 +146,14 @@ func ImportUsers(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	// Setiap perubahan role lewat impor dicatat terpisah (aktor = admin pengimpor, dari -> ke).
+	for _, ch := range changes {
+		audit.Log(r, audit.Entry{Action: audit.UserRoleChanged, ObjectType: "user", ObjectID: ch.id,
+			Meta: map[string]any{"from": ch.from, "to": ch.to, "via": "import"}})
+	}
 	// Audit hanya memuat jumlah dan email baris; token tidak pernah masuk log.
 	audit.Log(r, audit.Entry{Action: audit.UserImported, ObjectType: "user", Meta: map[string]any{
-		"created": created, "updated": updated, "skipped": len(errs)}})
+		"created": created, "updated": updated, "skipped": len(errs), "role_changes": len(changes)}})
 	summary["new_users"] = tokens
 	return web.JSON(summary).WithHeader("Cache-Control", "no-store")
 }
@@ -185,6 +197,8 @@ func parseImport(r *web.Request, text string) ([]importRow, []rowError, string) 
 		depts[strings.ToLower(d.Code)] = d.ID
 	}
 
+	actor := auth.User[models.User](r)
+	activeAdmins, _ := db.SelectOne[int64](r, `SELECT count(*) FROM users WHERE role = 'admin' AND is_active`)
 	var rows []importRow
 	var errs []rowError
 	seen := map[string]int{}
@@ -223,11 +237,9 @@ func parseImport(r *web.Request, text string) ([]importRow, []rowError, string) 
 			bad("name", "invalid")
 			continue
 		}
+		// Kolom role opsional: kosong = akun baru jadi employee, akun yang sudah ada TIDAK diubah.
 		role := strings.ToLower(get(rec, "role"))
-		if role == "" {
-			role = models.RoleEmployee
-		}
-		if !models.ValidRole(role) {
+		if role != "" && !models.ValidRole(role) {
 			bad("role", "invalid")
 			continue
 		}
@@ -265,6 +277,19 @@ func parseImport(r *web.Request, text string) ([]importRow, []rowError, string) 
 		}
 		if u, err := model.Query[models.User]().Where("email", "=", email).First(r); err == nil {
 			row.existing = &u
+			// Admin tidak boleh mengubah role-nya sendiri lewat impor (konsisten dengan PATCH 409).
+			if actor != nil && u.ID == actor.ID && role != "" && role != u.Role {
+				bad("role", "cannot_change_own_role")
+				continue
+			}
+			// Menurunkan admin aktif terakhir ditolak (konsisten dengan user.last_admin).
+			if role != "" && u.Role == models.RoleAdmin && role != models.RoleAdmin && u.IsActive {
+				if activeAdmins <= 1 {
+					bad("role", "last_admin")
+					continue
+				}
+				activeAdmins--
+			}
 		}
 		seen[email] = line
 		rows = append(rows, row)

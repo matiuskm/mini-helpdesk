@@ -25,13 +25,26 @@ type ApiHooks = { onUnauthenticated?: () => void; onPasswordChangeRequired?: () 
 let hooks: ApiHooks = {};
 export function setApiHooks(h: ApiHooks): void { hooks = h; }
 
-export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+/** Menentukan kode galat dari respons gagal. Mendukung bentuk baru {error:{code}} dan bentuk lama framework {message}. */
+export function classifyError(status: number, data: unknown): { code: string; fields?: Record<string, string>; retryAfter: number } {
+  const e = (data as ApiErrorBody | undefined)?.error;
+  const msg = (data as { message?: unknown } | undefined)?.message;
+  const text = typeof msg === "string" ? msg.toLowerCase() : "";
+  let code = e?.code;
+  if (!code) {
+    if (status === 419 || (status === 403 && text.includes("csrf"))) code = "auth.csrf_mismatch";
+    else if (status === 401) code = "auth.unauthenticated";
+    else code = "unknown";
+  }
+  return { code, fields: e?.fields, retryAfter: e?.retry_after ?? 0 };
+}
+
+async function send(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<{ res: Response; data: unknown }> {
   const headers: Record<string, string> = { Accept: "application/json" };
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
   const token = xsrfToken();
   if (token && method !== "GET") headers["X-XSRF-TOKEN"] = token;
-
   let res: Response;
   try {
     res = await fetch(path, {
@@ -50,12 +63,21 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   if (text) {
     try { data = JSON.parse(text); } catch { /* respons bukan JSON */ }
   }
+  return { res, data };
+}
+
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  let { res, data } = await send(path, init);
+  if (!res.ok && classifyError(res.status, data).code === "auth.csrf_mismatch") {
+    // Token CSRF kedaluwarsa: ambil ulang cookie lewat GET ringan, lalu ulangi sekali (request ditolak sebelum dijalankan, jadi aman).
+    await send("/api/me", {}).catch(() => undefined);
+    ({ res, data } = await send(path, init));
+  }
   if (!res.ok) {
-    const e = (data as ApiErrorBody | undefined)?.error;
-    const code = e?.code ?? (res.status === 401 ? "auth.unauthenticated" : "unknown");
-    if (code === "auth.unauthenticated" || code === "auth.session_expired") hooks.onUnauthenticated?.();
-    if (code === "auth.password_change_required") hooks.onPasswordChangeRequired?.();
-    throw new ApiError(res.status, code, e?.fields, e?.retry_after ?? 0);
+    const c = classifyError(res.status, data);
+    if (c.code === "auth.unauthenticated" || c.code === "auth.session_expired") hooks.onUnauthenticated?.();
+    if (c.code === "auth.password_change_required") hooks.onPasswordChangeRequired?.();
+    throw new ApiError(res.status, c.code, c.fields, c.retryAfter);
   }
   return data as T;
 }

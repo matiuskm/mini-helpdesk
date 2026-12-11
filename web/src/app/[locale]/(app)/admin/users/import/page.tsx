@@ -6,7 +6,7 @@ import { Download } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { api } from "@/lib/api";
 import { copyText, credentialValue, credentialsToCsv, downloadText } from "@/lib/credentials";
-import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, previewCsv, type CsvPreview } from "@/lib/csv";
+import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, previewCsv, rowsSettingRole, type CsvPreview } from "@/lib/csv";
 import { formatDateTime, messageFor } from "@/lib/format";
 import type { ImportResult } from "@/lib/types";
 import { Button, Card, DataTable, Notice, PageTitle, Spinner, Tag, td, th } from "@/components/ui";
@@ -86,6 +86,11 @@ export default function ImportPage() {
             <input id="csv-file" type="file" accept=".csv,text/csv" onChange={(e) => void onFile(e.target.files?.[0])}
               className="layer-inset block w-full rounded-md border-2 border-line px-3 py-2 text-sm" />
             <p className="mt-2 text-sm text-muted">{t("importMax")}</p>
+            <details className="mt-3 text-sm" open>
+              <summary className="cursor-pointer font-medium">{t("importFormat")}</summary>
+              <p className="mt-1">{t("importFormatBody")}</p>
+              <p className="mt-1 text-muted">{t("importRoleNote")}</p>
+            </details>
             <Button variant="secondary" type="button" className="mt-3 px-3! py-1.5! text-sm" onClick={() => downloadText("users-template.csv", SAMPLE, "text/csv")}>{t("importTemplate")}</Button>
             <div aria-live="polite" className="mt-4 space-y-3">
               {busy && <Spinner label={tc("loading")} />}
@@ -102,6 +107,7 @@ export default function ImportPage() {
               <div className="space-y-3">
                 <p className="text-sm">{t("importRows", { count: preview.rowCount })}</p>
                 {preview.unknownColumns.length > 0 && <Notice kind="info">{t("importUnknown", { cols: preview.unknownColumns.join(", ") })}</Notice>}
+                {rowsSettingRole(preview) > 0 && <Notice kind="info">{t("importRoleWarn", { count: rowsSettingRole(preview) })}</Notice>}
                 {preview.duplicates.length > 0 && <Notice kind="error">{tf("duplicate_in_file")}: {preview.duplicates.slice(0, 5).join(", ")}</Notice>}
                 <DataTable caption={t("importPreview")}>
                   <thead><tr>{preview.headers.map((h, i) => <th key={i} className={th}>{h}</th>)}</tr></thead>
@@ -112,6 +118,10 @@ export default function ImportPage() {
             {dry && (
               <div className="mt-4" aria-live="polite">
                 <Notice kind={dry.errors.length > 0 ? "info" : "success"}>{t("importSummary", { valid: dry.valid, created: dry.created, updated: dry.updated, errors: dry.errors.length })}</Notice>
+                {dry.role_changes && dry.role_changes.length > 0 && (
+                  <div className="mt-3"><Notice kind="info"><strong>{t("importRoleChanges")}</strong>
+                    <ul className="list-disc pl-5">{dry.role_changes.map((c) => <li key={c.line}>{t("importRoleChange", { line: c.line, email: c.email, from: c.from, to: c.to })}</li>)}</ul></Notice></div>
+                )}
                 {errTable(dry)}
                 <div className="mt-4"><Button type="button" disabled={busy || dry.valid === 0} onClick={run}>{t("importRun")}</Button></div>
               </div>

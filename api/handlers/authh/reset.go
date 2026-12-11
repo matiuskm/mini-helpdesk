@@ -20,6 +20,7 @@ import (
 	"app/internal/accounts"
 	"app/internal/apierr"
 	"app/internal/audit"
+	"app/internal/lockout"
 	"app/internal/mailer"
 	"app/internal/passwordpolicy"
 	"app/models"
@@ -192,7 +193,7 @@ func ResetPassword(r *web.Request) *web.Response {
 	if !claimed {
 		return invalid
 	}
-	_ = rate.Clear(r, "login-fail:"+u.Email)
+	lockout.Clear(r, lockout.LoginKey(u.Email))
 	id := u.ID
 	audit.Log(r, audit.Entry{Actor: &id, Action: audit.PasswordResetCompleted, ObjectType: "user", ObjectID: id.String()})
 	return web.JSON(map[string]string{"status": "ok"})

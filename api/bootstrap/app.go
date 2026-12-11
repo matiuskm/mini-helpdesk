@@ -9,11 +9,15 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
+	"go.laravel.com/middleware"
+	"go.laravel.com/web"
 
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/internal/apierr"
+	"app/internal/lazysession"
 	"app/jobs"
 	"app/listeners"
 	"app/models"
@@ -31,13 +35,24 @@ func Options() laravel.Options {
 			Health:   "/healthz",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// Tamu anonim tidak boleh membuat baris sessions (lihat internal/lazysession).
+			for i, mw := range m.Web {
+				if ss, ok := mw.(middleware.StartSession); ok && ss.Store != nil {
+					ss.Store = lazysession.Wrap(ss.Store)
+					m.Web[i] = ss
+				}
+			}
 			m.Web.Append(auth.Session[models.User]{})
+
+			// Web dan API satu origin lewat proxy: CORS dimatikan (tanpa Access-Control-Allow-Origin).
+			m.Global.Remove(middleware.HandleCORS{})
 
 			// Di belakang nginx host dan Caddy (jaringan privat/Docker): percayai X-Forwarded-*
 			// hanya dari rentang privat agar IP klien (audit, rate limit) akurat dan tidak bisa dipalsukan.
 			m.Proxies = trustedProxies()
 		},
-		Views: resources.Views,
+		Errors: web.Errors{Render: apierr.RenderFramework},
+		Views:  resources.Views,
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,

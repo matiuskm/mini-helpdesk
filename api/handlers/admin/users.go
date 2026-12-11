@@ -9,12 +9,12 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
-	"go.laravel.com/rate"
 	"go.laravel.com/web"
 
 	"app/internal/accounts"
 	"app/internal/apierr"
 	"app/internal/audit"
+	"app/internal/lockout"
 	"app/models"
 )
 
@@ -384,7 +384,7 @@ func ResetPassword(r *web.Request) *web.Response {
 	}
 	_ = accounts.RevokeSessions(r, id)
 	_ = accounts.InvalidateTokens(r, id) // token reset/setup lama tidak berlaku lagi
-	_ = rate.Clear(r, "login-fail:"+strings.ToLower(target.Email))
+	lockout.Clear(r, lockout.LoginKey(target.Email))
 	audit.Log(r, audit.Entry{Action: audit.UserPasswordReset, ObjectType: "user", ObjectID: id.String()})
 	return web.JSON(map[string]string{"temp_password": temp})
 }

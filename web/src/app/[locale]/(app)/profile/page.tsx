@@ -10,8 +10,10 @@ import { fieldMessages, formatDateTime, messageFor } from "@/lib/format";
 import type { SessionInfo } from "@/lib/types";
 import type { Theme } from "@/lib/theme";
 import { ChangePasswordForm } from "@/components/PasswordFields";
-import { RecoveryCodes } from "@/components/RecoveryCodes";
+import dynamic from "next/dynamic";
 import { Button, Card, ConfirmDialog, DataTable, Modal, Notice, PageTitle, SelectField, Spinner, Tag, TextField, td, th } from "@/components/ui";
+
+const RecoveryCodes = dynamic(() => import("@/components/RecoveryCodes").then((m) => m.RecoveryCodes));
 
 function timezones(): string[] {
   try { return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf("timeZone"); } catch { return ["Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura", "UTC"]; }

@@ -9,12 +9,12 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
-	"go.laravel.com/rate"
 	"go.laravel.com/web"
 
 	"app/internal/accounts"
 	"app/internal/apierr"
 	"app/internal/audit"
+	"app/internal/lockout"
 	"app/internal/totp"
 	"app/models"
 )
@@ -27,11 +27,11 @@ type verifyForm struct {
 }
 
 func twoFAFail(r *web.Request, key string, u *models.User, via string) *web.Response {
-	_ = rate.Hit(r, key, rate.Per(lockMax, lockWindow))
+	left, _ := lockout.Fail(r, key, lockout.Account)
 	id := u.ID
 	audit.Log(r, audit.Entry{Actor: &id, Action: audit.TwoFactorFailed, ObjectType: "user", ObjectID: id.String(), Meta: map[string]any{"via": via}})
-	if resp := blocked(r, key); resp != nil {
-		return resp
+	if left > 0 {
+		return apierr.Locked("auth.too_many_attempts", left)
 	}
 	return apierr.New(401, "auth.invalid_2fa_code")
 }
@@ -62,7 +62,7 @@ func Verify2FA(r *web.Request) *web.Response {
 		left, _ := accounts.RecoveryRemaining(r, u.ID)
 		id := u.ID
 		audit.Log(r, audit.Entry{Actor: &id, Action: audit.RecoveryUsed, ObjectType: "user", ObjectID: id.String(), Meta: map[string]any{"remaining": left}})
-		_ = rate.Clear(r, key)
+		lockout.Clear(r, key)
 		return finalizeLogin(r, u)
 	}
 
@@ -77,7 +77,7 @@ func Verify2FA(r *web.Request) *web.Response {
 	if _, err := db.Exec(r, `UPDATE users SET totp_last_step = ? WHERE id = ?::uuid`, step, u.ID.String()); err != nil {
 		return web.Fail(err)
 	}
-	_ = rate.Clear(r, key)
+	lockout.Clear(r, key)
 	return finalizeLogin(r, u)
 }
 
@@ -145,10 +145,10 @@ func Enable2FA(r *web.Request) *web.Response {
 	}
 	step, valid := totp.Verify(secret, form.Code, date.Now(r), 0)
 	if !valid {
-		_ = rate.Hit(r, key, rate.Per(lockMax, lockWindow))
+		hit(r, key)
 		return apierr.New(401, "auth.invalid_2fa_code")
 	}
-	_ = rate.Clear(r, key)
+	lockout.Clear(r, key)
 
 	if _, err := db.Exec(r,
 		`UPDATE users SET totp_secret_enc = ?, totp_enabled_at = now(), totp_last_step = ?, updated_at = now() WHERE id = ?::uuid`,
@@ -205,10 +205,10 @@ func Disable2FA(r *web.Request) *web.Response {
 		return resp
 	}
 	if !hash.Check(form.Password, u.Password) {
-		_ = rate.Hit(r, key, rate.Per(lockMax, lockWindow))
+		hit(r, key)
 		return apierr.New(401, "auth.invalid_credentials")
 	}
-	_ = rate.Clear(r, key)
+	lockout.Clear(r, key)
 	if _, err := db.Exec(r, `UPDATE users SET totp_secret_enc = NULL, totp_enabled_at = NULL, totp_last_step = 0, updated_at = now() WHERE id = ?::uuid`, u.ID.String()); err != nil {
 		return web.Fail(err)
 	}
@@ -235,10 +235,10 @@ func RegenerateRecoveryCodes(r *web.Request) *web.Response {
 		return resp
 	}
 	if !hash.Check(form.Password, u.Password) {
-		_ = rate.Hit(r, key, rate.Per(lockMax, lockWindow))
+		hit(r, key)
 		return apierr.New(401, "auth.invalid_credentials")
 	}
-	_ = rate.Clear(r, key)
+	lockout.Clear(r, key)
 	codes, err := accounts.NewRecoveryCodes(r, u.ID)
 	if err != nil {
 		return web.Fail(err)
