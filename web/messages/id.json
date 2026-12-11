@@ -109,7 +109,10 @@
   "role": "Peran",
   "department": "Departemen",
   "never": "Belum pernah",
-  "onlyOnce": "Hanya tampil sekali. Simpan sekarang."
+  "onlyOnce": "Hanya tampil sekali. Simpan sekarang.",
+  "clear": "Hapus",
+  "noResults": "Tidak ada hasil",
+  "nextPage": "Berikutnya"
  },
  "roles": {
   "employee": "Karyawan",
@@ -165,7 +168,17 @@
   "backToLogin": "Kembali ke halaman masuk",
   "expired": "Sesi Anda berakhir. Silakan masuk kembali.",
   "passwordChangeRequired": "Anda wajib mengganti password sementara sebelum melanjutkan.",
-  "noAccount": "Tidak punya akun? Hubungi Admin IT Anda."
+  "noAccount": "Tidak punya akun? Hubungi Admin IT Anda.",
+  "continue": "Lanjut",
+  "retryIn": "Coba lagi dalam {seconds} detik.",
+  "forgot": "Lupa password?",
+  "forgotTitle": "Lupa password",
+  "forgotLead": "Masukkan email akun Anda. Bila terdaftar, tautan untuk mengatur ulang password akan dikirim.",
+  "forgotSent": "Jika email terdaftar, tautan pengaturan ulang password sudah dikirim (berlaku 30 menit). Bila email tidak sampai, hubungi Admin IT.",
+  "forgotSubmit": "Kirim tautan",
+  "resetTitle": "Atur password baru",
+  "resetSubmit": "Simpan password",
+  "resetDone": "Password berhasil disimpan. Silakan masuk dengan password baru."
  },
  "account": {
   "title": "Akun saya",
@@ -202,7 +215,9 @@
   "logoutAll": "Keluar dari semua perangkat",
   "logoutAllHelp": "Mengakhiri semua sesi, termasuk sesi ini.",
   "ip": "Alamat IP",
-  "agent": "Peramban"
+  "agent": "Peramban",
+  "wrongCurrent": "Password saat ini salah.",
+  "location": "Lokasi"
  },
  "admin": {
   "usersTitle": "Pengguna",
@@ -289,7 +304,32 @@
   "system": "Sistem / anonim",
   "securityTitle": "Kebijakan keamanan",
   "require2fa": "Wajibkan 2FA untuk semua pengguna",
-  "require2faHelp": "Admin dan Team Lead selalu wajib. Jika dinyalakan, semua pengguna harus menyiapkan 2FA saat login berikutnya."
+  "require2faHelp": "Admin dan Team Lead selalu wajib. Jika dinyalakan, semua pengguna harus menyiapkan 2FA saat login berikutnya.",
+  "confirmActivate": "Aktifkan kembali pengguna ini?",
+  "credentialTitle": "Kredensial sekali tampil",
+  "linkHelp": "Kirim tautan ini ke pengguna lewat kanal aman. Pengguna memakainya untuk mengatur password sendiri.",
+  "setLink": "Tautan atur password",
+  "linkExpires": "Berlaku sampai {time}.",
+  "twofaOn": "Aktif",
+  "twofaOff": "Mati",
+  "importErrors": "{count} baris bermasalah",
+  "importTemplate": "Unduh templat CSV",
+  "importRows": "{count} baris data terbaca.",
+  "importUnknown": "Kolom tidak dikenal akan diabaikan: {cols}",
+  "importCreated": "{count} dibuat",
+  "importUpdated": "{count} diperbarui",
+  "importSkipped": "{count} dilewati",
+  "importAnother": "Impor berkas lain",
+  "importCredsWarn": "Tautan hanya tampil sekali dan hilang saat halaman ditutup atau dimuat ulang.",
+  "copyAll": "Salin semua",
+  "linkExpiresCol": "Berlaku sampai",
+  "deptEmpty": "Belum ada departemen",
+  "deptEmptyBody": "Buat departemen pertama untuk mengelompokkan pengguna.",
+  "auditEmpty": "Tidak ada catatan",
+  "editTeam": "Ubah tim",
+  "noMembers": "Belum ada anggota.",
+  "teamsEmpty": "Belum ada tim",
+  "teamsEmptyBody": "Buat tim IT pertama, lalu tambahkan anggota."
  },
  "errors": {
   "unknown": "Terjadi kesalahan. Coba lagi.",
@@ -308,7 +348,8 @@
    "2fa_already_enabled": "2FA sudah aktif.",
    "2fa_not_enabled": "2FA belum aktif.",
    "2fa_required": "2FA wajib untuk akun Anda dan tidak bisa dimatikan.",
-   "2fa_setup_required": "Mulai penyiapan 2FA dari awal."
+   "2fa_setup_required": "Mulai penyiapan 2FA dari awal.",
+   "invalid_reset_token": "Tautan tidak valid atau sudah kedaluwarsa. Minta tautan baru."
   },
   "user": {
    "cannot_deactivate_self": "Anda tidak dapat menonaktifkan akun sendiri.",

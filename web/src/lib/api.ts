@@ -20,6 +20,11 @@ function xsrfToken(): string | undefined {
   return m ? decodeURIComponent(m[1]) : undefined;
 }
 
+// Pengait global: dipasang AuthProvider agar sesi berakhir (401) / wajib ganti password (403) ditangani di satu tempat.
+type ApiHooks = { onUnauthenticated?: () => void; onPasswordChangeRequired?: () => void };
+let hooks: ApiHooks = {};
+export function setApiHooks(h: ApiHooks): void { hooks = h; }
+
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
@@ -47,7 +52,10 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   }
   if (!res.ok) {
     const e = (data as ApiErrorBody | undefined)?.error;
-    throw new ApiError(res.status, e?.code ?? (res.status === 401 ? "auth.unauthenticated" : "unknown"), e?.fields, e?.retry_after ?? 0);
+    const code = e?.code ?? (res.status === 401 ? "auth.unauthenticated" : "unknown");
+    if (code === "auth.unauthenticated" || code === "auth.session_expired") hooks.onUnauthenticated?.();
+    if (code === "auth.password_change_required") hooks.onPasswordChangeRequired?.();
+    throw new ApiError(res.status, code, e?.fields, e?.retry_after ?? 0);
   }
   return data as T;
 }

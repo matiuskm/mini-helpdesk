@@ -1,15 +1,14 @@
 "use client";
-import { useState } from "react";
-import { THEMES, THEME_COOKIE, type Theme } from "@/lib/theme";
+import { useEffect, useState } from "react";
+import { THEMES, applyTheme, type Theme } from "@/lib/theme";
 
+/** Pilihan tema. Dengan `onChange` (AuthProvider) state dipegang pemanggil; tanpa itu (halaman design) cukup terapkan ke dokumen. */
 export function ThemeSwitch({ current, labels, legend, onChange }: { current: Theme; labels: Record<Theme, string>; legend: string; onChange?: (t: Theme) => void }) {
   const [theme, setTheme] = useState<Theme>(current);
+  useEffect(() => setTheme(current), [current]);
   function choose(t: Theme) {
     setTheme(t);
-    document.documentElement.dataset.theme = t;
-    // Cookie tema bukan rahasia; dibaca server agar tidak ada kedipan saat muat.
-    document.cookie = `${THEME_COOKIE}=${t}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
-    onChange?.(t);
+    if (onChange) onChange(t); else applyTheme(t);
   }
   return (
     <fieldset className="flex items-center gap-1 rounded-lg border border-line p-1">

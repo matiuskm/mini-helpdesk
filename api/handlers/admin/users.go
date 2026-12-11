@@ -383,6 +383,7 @@ func ResetPassword(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	_ = accounts.RevokeSessions(r, id)
+	_ = accounts.InvalidateTokens(r, id) // token reset/setup lama tidak berlaku lagi
 	_ = rate.Clear(r, "login-fail:"+strings.ToLower(target.Email))
 	audit.Log(r, audit.Entry{Action: audit.UserPasswordReset, ObjectType: "user", ObjectID: id.String()})
 	return web.JSON(map[string]string{"temp_password": temp})

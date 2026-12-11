@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"go.laravel.com/db"
 
@@ -205,10 +206,12 @@ func TestF02_ImportCSVIsIdempotentAndReportsErrors(t *testing.T) {
 			Field string `json:"field"`
 			Code  string `json:"code"`
 		} `json:"errors"`
-		Credentials []struct {
-			Email        string `json:"email"`
-			TempPassword string `json:"temp_password"`
-		} `json:"credentials"`
+		Skipped  int `json:"skipped"`
+		NewUsers []struct {
+			Email     string `json:"email"`
+			Token     string `json:"token"`
+			ExpiresAt string `json:"expires_at"`
+		} `json:"new_users"`
 	}
 
 	// Pratinjau tidak menulis apa pun.
@@ -218,10 +221,36 @@ func TestF02_ImportCSVIsIdempotentAndReportsErrors(t *testing.T) {
 	}
 	c.AssertDatabaseCount("users", 1)
 
-	run := a.PostJSON("/api/admin/users/import", map[string]any{"csv": csv}).AssertOK().JSON[summary]()
-	if run.Created != 497 || len(run.Credentials) != 497 {
-		t.Fatalf("impor: created=%d creds=%d", run.Created, len(run.Credentials))
+	started := time.Now()
+	res := a.PostJSON("/api/admin/users/import", map[string]any{"csv": csv}).AssertOK()
+	run := res.JSON[summary]()
+	// Tanpa hashing massal: 500 baris harus selesai jauh di bawah batas waktu (dulu >30 dtk).
+	if el := time.Since(started); el > 20*time.Second {
+		t.Fatalf("impor terlalu lambat: %s", el)
 	}
+	if run.Created != 497 || len(run.NewUsers) != 497 || run.Skipped != 3 || len(run.Errors) != 3 {
+		t.Fatalf("impor: created=%d tokens=%d skipped=%d", run.Created, len(run.NewUsers), run.Skipped)
+	}
+	// Token unik, cukup panjang (>=32 byte -> 43 karakter base64url), dan HANYA hash yang tersimpan.
+	seen := map[string]bool{}
+	for _, nu := range run.NewUsers {
+		if len(nu.Token) < 43 || seen[nu.Token] || nu.ExpiresAt == "" {
+			t.Fatalf("token tidak valid untuk %s", nu.Email)
+		}
+		seen[nu.Token] = true
+	}
+	c.AssertDatabaseCount("password_tokens", 497)
+	raw := run.NewUsers[0].Token
+	if n, _ := db.SelectOne[int64](c.Context(), `SELECT count(*) FROM password_tokens WHERE token_hash = ?`, raw); n != 0 {
+		t.Fatal("token mentah tersimpan di database")
+	}
+	if n, _ := db.SelectOne[int64](c.Context(), `SELECT count(*) FROM password_tokens WHERE purpose = 'setup' AND expires_at > now() + interval '71 hours' AND expires_at < now() + interval '73 hours'`); n != 497 {
+		t.Fatalf("masa berlaku 72 jam: %d", n)
+	}
+	if n, _ := db.SelectOne[int64](c.Context(), `SELECT count(*) FROM users WHERE email LIKE 'u%@kantor.id' AND must_change_password`); n != 497 {
+		t.Fatalf("must_change_password: %d", n)
+	}
+	res.AssertJSONMissingPath("credentials")
 	c.AssertDatabaseCount("users", 498)
 	c.AssertDatabaseHas("audit_logs", db.Values{"action": "user.imported"})
 
@@ -233,7 +262,7 @@ func TestF02_ImportCSVIsIdempotentAndReportsErrors(t *testing.T) {
 
 	// Impor ulang: tidak ada duplikat, semuanya 'updated', tanpa kredensial baru.
 	again := a.PostJSON("/api/admin/users/import", map[string]any{"csv": csv}).AssertOK().JSON[summary]()
-	if again.Created != 0 || again.Updated != 497 || len(again.Credentials) != 0 {
+	if again.Created != 0 || again.Updated != 497 || len(again.NewUsers) != 0 || again.Skipped != 3 {
 		t.Fatalf("impor ulang: %+v", again)
 	}
 	c.AssertDatabaseCount("users", 498)
@@ -304,17 +333,42 @@ func TestF15_AuditLogIsAppendOnlyAndReadableByAdminOnly(t *testing.T) {
 	as(c.NewBrowser(), user).GetJSON("/api/admin/audit-logs").AssertForbidden()
 }
 
-// Kredensial hasil impor harus benar-benar bisa dipakai login (hash bcrypt cost 10 diterima framework).
-func TestF02_ImportedTempCredentialsCanLogIn(t *testing.T) {
+// Batas impor: jumlah baris dan ukuran berkas.
+func TestF02_ImportEnforcesRowAndSizeLimits(t *testing.T) {
+	c := tests.New(t)
+	a := as(c, c.Create(factories.User, factories.Admin))
+	var sb strings.Builder
+	sb.WriteString("email,name\n")
+	for i := 0; i < 2001; i++ {
+		fmt.Fprintf(&sb, "m%d@kantor.id,M\n", i)
+	}
+	a.PostJSON("/api/admin/users/import", map[string]any{"csv": sb.String()}).AssertStatus(422).AssertJSONPath("error.fields.csv", "too_many_rows")
+	big := "email,name\n" + strings.Repeat("x", 1<<20)
+	a.PostJSON("/api/admin/users/import", map[string]any{"csv": big}).AssertStatus(422).AssertJSONPath("error.fields.csv", "size")
+	c.AssertDatabaseCount("users", 1)
+}
+
+// Akun hasil impor tidak punya password yang bisa dipakai; token setup mengaktifkannya sekali saja.
+func TestF02_ImportedUserCannotLoginUntilSetupTokenUsed(t *testing.T) {
 	c := tests.New(t)
 	a := as(c, c.Create(factories.User, factories.Admin))
 	res := a.PostJSON("/api/admin/users/import", map[string]any{"csv": "email,name\nbaru@kantor.id,Orang Baru\n"}).AssertOK()
-	cred := res.JSON[struct {
-		Credentials []struct {
-			Email        string `json:"email"`
-			TempPassword string `json:"temp_password"`
-		} `json:"credentials"`
-	}]().Credentials[0]
-	c.NewBrowser().PostJSON("/api/auth/login", map[string]string{"email": cred.Email, "password": cred.TempPassword}).
-		AssertOK().AssertJSONPath("user.must_change_password", true)
+	nu := res.JSON[struct {
+		NewUsers []struct {
+			Email string `json:"email"`
+			Token string `json:"token"`
+		} `json:"new_users"`
+	}]().NewUsers[0]
+	if nu.Email != "baru@kantor.id" || nu.Token == "" {
+		t.Fatalf("respons impor: %+v", nu)
+	}
+	c.NewBrowser().PostJSON("/api/auth/login", map[string]string{"email": nu.Email, "password": nu.Token}).AssertUnauthorized()
+	c.NewBrowser().PostJSON("/api/auth/login", map[string]string{"email": nu.Email, "password": ""}).AssertStatus(422)
+
+	b := c.NewBrowser()
+	b.PostJSON("/api/auth/reset-password", map[string]string{"token": nu.Token, "password": "Sandi-Awal_Aman-42"}).AssertOK()
+	b.PostJSON("/api/auth/reset-password", map[string]string{"token": nu.Token, "password": "Sandi-Lain_Aman-42"}).
+		AssertStatus(400).AssertJSONPath("error.code", "auth.invalid_reset_token")
+	c.NewBrowser().PostJSON("/api/auth/login", map[string]string{"email": nu.Email, "password": "Sandi-Awal_Aman-42"}).
+		AssertOK().AssertJSONPath("user.must_change_password", false)
 }

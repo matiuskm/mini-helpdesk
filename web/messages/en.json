@@ -109,7 +109,10 @@
   "role": "Role",
   "department": "Department",
   "never": "Never",
-  "onlyOnce": "Shown only once. Save it now."
+  "onlyOnce": "Shown only once. Save it now.",
+  "clear": "Clear",
+  "noResults": "No results",
+  "nextPage": "Next"
  },
  "roles": {
   "employee": "Employee",
@@ -165,7 +168,17 @@
   "backToLogin": "Back to sign in",
   "expired": "Your session ended. Please sign in again.",
   "passwordChangeRequired": "You must change your temporary password before continuing.",
-  "noAccount": "No account? Contact your IT Admin."
+  "noAccount": "No account? Contact your IT Admin.",
+  "continue": "Continue",
+  "retryIn": "Try again in {seconds} seconds.",
+  "forgot": "Forgot password?",
+  "forgotTitle": "Forgot password",
+  "forgotLead": "Enter your account email. If it is registered, a link to reset your password will be sent.",
+  "forgotSent": "If the email is registered, a password reset link has been sent (valid for 30 minutes). If it does not arrive, contact your IT Admin.",
+  "forgotSubmit": "Send link",
+  "resetTitle": "Set a new password",
+  "resetSubmit": "Save password",
+  "resetDone": "Password saved. Please sign in with your new password."
  },
  "account": {
   "title": "My account",
@@ -202,7 +215,9 @@
   "logoutAll": "Sign out of all devices",
   "logoutAllHelp": "Ends every session, including this one.",
   "ip": "IP address",
-  "agent": "Browser"
+  "agent": "Browser",
+  "wrongCurrent": "Current password is wrong.",
+  "location": "Location"
  },
  "admin": {
   "usersTitle": "Users",
@@ -289,7 +304,32 @@
   "system": "System / anonymous",
   "securityTitle": "Security policy",
   "require2fa": "Require 2FA for all users",
-  "require2faHelp": "Admins and Team Leads are always required. When on, every user must set up 2FA at next sign-in."
+  "require2faHelp": "Admins and Team Leads are always required. When on, every user must set up 2FA at next sign-in.",
+  "confirmActivate": "Reactivate this user?",
+  "credentialTitle": "One-time credential",
+  "linkHelp": "Send this link to the user through a secure channel. They use it to set their own password.",
+  "setLink": "Set-password link",
+  "linkExpires": "Valid until {time}.",
+  "twofaOn": "On",
+  "twofaOff": "Off",
+  "importErrors": "{count} problem rows",
+  "importTemplate": "Download CSV template",
+  "importRows": "{count} data rows read.",
+  "importUnknown": "Unknown columns will be ignored: {cols}",
+  "importCreated": "{count} created",
+  "importUpdated": "{count} updated",
+  "importSkipped": "{count} skipped",
+  "importAnother": "Import another file",
+  "importCredsWarn": "Links are shown only once and disappear when you close or reload this page.",
+  "copyAll": "Copy all",
+  "linkExpiresCol": "Valid until",
+  "deptEmpty": "No departments yet",
+  "deptEmptyBody": "Create the first department to group users.",
+  "auditEmpty": "No records",
+  "editTeam": "Edit team",
+  "noMembers": "No members yet.",
+  "teamsEmpty": "No teams yet",
+  "teamsEmptyBody": "Create the first IT team, then add members."
  },
  "errors": {
   "unknown": "Something went wrong. Please try again.",
@@ -308,7 +348,8 @@
    "2fa_already_enabled": "2FA is already on.",
    "2fa_not_enabled": "2FA is not on.",
    "2fa_required": "2FA is required for your account and cannot be turned off.",
-   "2fa_setup_required": "Start the 2FA setup again."
+   "2fa_setup_required": "Start the 2FA setup again.",
+   "invalid_reset_token": "This link is invalid or has expired. Request a new one."
   },
   "user": {
    "cannot_deactivate_self": "You cannot deactivate your own account.",

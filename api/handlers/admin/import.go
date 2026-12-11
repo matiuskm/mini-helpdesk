@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"go.laravel.com/db"
@@ -47,14 +48,20 @@ type rowError struct {
 	Code  string `json:"code"`
 }
 
-type credential struct {
-	Email        string `json:"email"`
-	TempPassword string `json:"temp_password"`
+// newUserToken adalah token "atur password" untuk satu akun baru hasil impor. Token mentah
+// hanya muncul di respons ini; di database hanya tersimpan hash SHA-256-nya.
+type newUserToken struct {
+	Email     string    `json:"email"`
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // ImportUsers (FR-09): pratinjau (dry_run) lalu eksekusi. Idempotent menurut email:
-// email yang sudah ada diperbarui (tanpa menyentuh password/2FA), yang baru dibuat dengan
-// password sementara. Baris yang salah dilaporkan dan dilewati; baris valid diimpor dalam satu transaksi.
+// email yang sudah ada diperbarui (tanpa menyentuh password/2FA), yang baru dibuat TANPA password
+// yang bisa dipakai (hash tak-cocok, must_change_password=true) dan diberi token sekali pakai
+// (72 jam) untuk mengatur password lewat POST /api/auth/reset-password. Tidak ada hashing massal
+// per baris, sehingga cepat dan cost bcrypt login tetap 12. Baris yang salah dilaporkan dan
+// dilewati; baris valid diimpor dalam satu transaksi.
 func ImportUsers(r *web.Request) *web.Response {
 	form, err := r.Bind[importForm]()
 	if err != nil {
@@ -67,6 +74,9 @@ func ImportUsers(r *web.Request) *web.Response {
 	if fatal != "" {
 		return apierr.Invalid(map[string]string{"csv": fatal})
 	}
+	if errs == nil {
+		errs = []rowError{}
+	}
 
 	created, updated := 0, 0
 	for i := range rows {
@@ -78,25 +88,21 @@ func ImportUsers(r *web.Request) *web.Response {
 	}
 	summary := map[string]any{
 		"total": len(rows) + len(errs), "valid": len(rows), "created": created, "updated": updated,
-		"errors": errs, "dry_run": form.DryRun,
+		"skipped": len(errs), "errors": errs, "dry_run": form.DryRun,
 	}
 	if form.DryRun {
 		return web.JSON(summary)
 	}
 
-	newCount := 0
-	for _, row := range rows {
-		if row.existing == nil {
-			newCount++
+	unusable := ""
+	if created > 0 {
+		if unusable, err = accounts.UnusableHash(r); err != nil {
+			return web.Fail(err)
 		}
 	}
-	prepared, err := accounts.PrepareTempCredentials(newCount)
-	if err != nil {
-		return web.Fail(err)
-	}
-	next := 0
-	creds := []credential{}
+	tokens := []newUserToken{}
 	err = db.Transaction(r, func(ctx context.Context) error {
+		tokens = tokens[:0]
 		for _, row := range rows {
 			if row.existing != nil {
 				if _, err := db.Exec(ctx, `UPDATE users SET name = ?, role = ?, department_id = ?::uuid, location = ?, phone = ?, locale = COALESCE(NULLIF(?, ''), locale), updated_at = now() WHERE id = ?::uuid`,
@@ -105,15 +111,18 @@ func ImportUsers(r *web.Request) *web.Response {
 				}
 				continue
 			}
-			cred := prepared[next]
-			next++
-			if _, _, err := accounts.Create(ctx, accounts.NewUser{
+			u, _, err := accounts.Create(ctx, accounts.NewUser{
 				Email: row.Email, Name: row.Name, Role: row.Role, DepartmentID: row.deptID,
-				Location: row.Location, Phone: row.Phone, Locale: row.Locale, PasswordHash: cred.Hash,
-			}); err != nil {
+				Location: row.Location, Phone: row.Phone, Locale: row.Locale, PasswordHash: unusable,
+			})
+			if err != nil {
 				return err
 			}
-			creds = append(creds, credential{Email: row.Email, TempPassword: cred.Password})
+			raw, exp, err := accounts.IssueToken(ctx, u.ID, accounts.TokenSetup, accounts.SetupTTL)
+			if err != nil {
+				return err
+			}
+			tokens = append(tokens, newUserToken{Email: row.Email, Token: raw, ExpiresAt: exp})
 		}
 		// Atasan diselesaikan setelah semua akun ada (atasan boleh berada di berkas yang sama).
 		for _, row := range rows {
@@ -130,10 +139,11 @@ func ImportUsers(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	// Audit hanya memuat jumlah dan email baris; token tidak pernah masuk log.
 	audit.Log(r, audit.Entry{Action: audit.UserImported, ObjectType: "user", Meta: map[string]any{
-		"created": created, "updated": updated, "rejected": len(errs)}})
-	summary["credentials"] = creds
-	return web.JSON(summary)
+		"created": created, "updated": updated, "skipped": len(errs)}})
+	summary["new_users"] = tokens
+	return web.JSON(summary).WithHeader("Cache-Control", "no-store")
 }
 
 func parseImport(r *web.Request, text string) ([]importRow, []rowError, string) {

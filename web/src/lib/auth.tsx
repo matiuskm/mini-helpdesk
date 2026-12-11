@@ -1,8 +1,9 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "@/i18n/navigation";
-import { api, ApiError, type User } from "./api";
-import type { Theme } from "./theme";
+import { api, ApiError, setApiHooks, type User } from "./api";
+import { guardDecision, type GuardOpts } from "./guard";
+import { applyTheme, type Theme } from "./theme";
 
 type AuthState = {
   user: User | null;
@@ -10,7 +11,9 @@ type AuthState = {
   refresh: () => Promise<User | null>;
   setUser: (u: User | null) => void;
   logout: () => Promise<void>;
-  initialTheme: Theme;
+  /** Tema aktif (cookie/pengguna). Mengubahnya juga menerapkan ke dokumen dan menyimpan ke profil bila login. */
+  theme: Theme;
+  changeTheme: (t: Theme, persist?: boolean) => void;
 };
 
 const Ctx = createContext<AuthState | null>(null);
@@ -18,11 +21,20 @@ const Ctx = createContext<AuthState | null>(null);
 export function AuthProvider({ children, initialTheme }: { children: ReactNode; initialTheme: Theme }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [theme, setThemeState] = useState<Theme>(initialTheme);
+
+  const changeTheme = useCallback((t: Theme, persist = true) => {
+    setThemeState(t);
+    applyTheme(t);
+    if (persist) void api("/api/me", { method: "PATCH", body: { theme: t } }).catch(() => undefined);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
       const r = await api<{ user: User }>("/api/me");
       setUser(r.user);
+      // Preferensi tersimpan di akun menang atas cookie perangkat (mis. perangkat baru).
+      if (r.user.theme !== document.documentElement.dataset.theme) { setThemeState(r.user.theme); applyTheme(r.user.theme); }
       return r.user;
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setUser(null);
@@ -34,12 +46,17 @@ export function AuthProvider({ children, initialTheme }: { children: ReactNode; 
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  useEffect(() => {
+    setApiHooks({ onUnauthenticated: () => setUser(null), onPasswordChangeRequired: () => { void refresh(); } });
+    return () => setApiHooks({});
+  }, [refresh]);
+
   const logout = useCallback(async () => {
     try { await api("/api/auth/logout", { method: "POST", body: {} }); } catch { /* sesi mungkin sudah berakhir */ }
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, refresh, setUser, logout, initialTheme }), [user, loading, refresh, logout, initialTheme]);
+  const value = useMemo(() => ({ user, loading, refresh, setUser, logout, theme, changeTheme }), [user, loading, refresh, logout, theme, changeTheme]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -50,15 +67,11 @@ export function useAuth(): AuthState {
 }
 
 /** Halaman terproteksi: arahkan ke login bila belum masuk, ke ganti password bila diwajibkan, dan tolak role yang tidak sesuai. */
-export function useRequireUser(opts: { roles?: string[]; allowMustChange?: boolean } = {}) {
+export function useRequireUser(opts: GuardOpts = {}) {
   const { user, loading } = useAuth();
   const router = useRouter();
-  useEffect(() => {
-    if (loading) return;
-    if (!user) router.replace("/login");
-    else if (user.must_change_password && !opts.allowMustChange) router.replace("/account/password");
-    else if (opts.roles && !opts.roles.includes(user.role)) router.replace("/");
-  }, [loading, user, router, opts.roles, opts.allowMustChange]);
-  const ok = !!user && (opts.allowMustChange || !user.must_change_password) && (!opts.roles || opts.roles.includes(user.role));
-  return { user: ok ? user : null, loading: loading || !ok };
+  const d = guardDecision(user, loading, opts);
+  const to = d.kind === "redirect" ? d.to : null;
+  useEffect(() => { if (to) router.replace(to); }, [to, router]);
+  return { user: d.kind === "ok" ? user : null, loading: d.kind !== "ok" };
 }

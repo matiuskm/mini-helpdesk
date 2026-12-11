@@ -2,36 +2,16 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
-import { useParams } from "next/navigation";
 import { ShieldCheck, LogOut, UserCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { ThemeSwitch } from "./ThemeSwitch";
-import type { Theme } from "@/lib/theme";
-
-function LocaleSwitch() {
-  const t = useTranslations("settings");
-  const pathname = usePathname();
-  const params = useParams<{ locale: string }>();
-  const { user } = useAuth();
-  const router = useRouter();
-  const other = params.locale === "id" ? "en" : "id";
-  return (
-    <button type="button" aria-label={`${t("language")}: ${other.toUpperCase()}`}
-      className="rounded-md border border-line px-3 py-1 text-sm font-semibold hover:bg-sage-light"
-      onClick={() => {
-        if (user) void api("/api/me", { method: "PATCH", body: { locale: other } }).catch(() => undefined);
-        router.replace(pathname, { locale: other });
-      }}>
-      {other.toUpperCase()}
-    </button>
-  );
-}
+import { LocaleSwitch } from "./LocaleSwitch";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const t = useTranslations("shell");
   const ts = useTranslations("settings");
-  const { user, logout, initialTheme } = useAuth();
+  const { user, logout, theme, changeTheme } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -57,17 +37,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             {link("/admin/teams", t("teams"))}
             {link("/admin/departments", t("departments"))}
             {link("/admin/audit", t("audit"))}
-            {link("/admin/security", t("security"))}
+            {link("/admin/settings/security", t("security"))}
           </>)}
         </nav>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <LocaleSwitch />
-          <ThemeSwitch current={initialTheme} legend={ts("theme")}
+          <ThemeSwitch current={theme} legend={ts("theme")}
             labels={{ light: ts("light"), dark: ts("dark"), system: ts("system") }}
-            onChange={(th: Theme) => { if (user) void api("/api/me", { method: "PATCH", body: { theme: th } }).catch(() => undefined); }} />
+            onChange={(th) => changeTheme(th, !!user)} />
           {user && (
             <>
-              <Link href="/account" className="flex items-center gap-1 rounded-md px-2 py-1 text-sm hover:bg-sage-light"><UserCircle size={18} aria-hidden />{user.name}</Link>
+              <Link href="/profile" className="flex items-center gap-1 rounded-md px-2 py-1 text-sm hover:bg-sage-light"><UserCircle size={18} aria-hidden />{user.name}</Link>
               <button type="button" className="flex items-center gap-1 rounded-md px-2 py-1 text-sm hover:bg-sage-light"
                 onClick={async () => { await logout(); router.replace("/login"); }}>
                 <LogOut size={16} aria-hidden />{t("logout")}

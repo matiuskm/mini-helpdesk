@@ -24,6 +24,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 	api.Post("/auth/2fa/setup", authh.Setup2FA)   // sesi pra-auth (enroll) ATAU login penuh
 	api.Post("/auth/2fa/enable", authh.Enable2FA) // idem
 	api.Post("/auth/logout", authh.Logout)
+	api.Post("/auth/forgot-password", authh.ForgotPassword)
+	api.Post("/auth/reset-password", authh.ResetPassword)
 
 	// --- Terautentikasi ---
 	mustChangeOK := guard.Active{Allow: []string{"/api/me", "/api/auth/password", "/api/auth/logout"}}

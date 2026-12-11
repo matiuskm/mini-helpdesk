@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: IT Helpdesk API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Kontrak API (spec-first). Sesi memakai cookie HttpOnly `laravel_session`; request yang mengubah data
     wajib mengirim header `X-XSRF-TOKEN` berisi nilai cookie `XSRF-TOKEN`. Tidak ada token di sisi browser.
@@ -24,17 +24,210 @@ paths:
           content:
             application/json:
               schema: { type: object, properties: { laravel: { type: string } } }
+  /api/auth/login:
+    post:
+      summary: Login email + password (FR-01, FR-03)
+      description: |
+        Gagal selalu `401 auth.invalid_credentials` (sama untuk email tidak terdaftar/nonaktif). 5 gagal per email
+        dalam 15 menit atau 30 percobaan/menit per IP menghasilkan `429 auth.too_many_attempts`.
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } } } }
+      responses:
+        "200":
+          description: "`status`: ok (sesi dibuat, `user` ada), needs_2fa (lanjut ke /api/auth/2fa/verify), needs_2fa_setup (wajib /api/auth/2fa/setup lalu /enable)."
+          content: { application/json: { schema: { $ref: "#/components/schemas/AuthStatus" } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/auth/forgot-password:
+    post:
+      summary: Minta tautan atur-ulang password (FR-05)
+      description: |
+        **Selalu `202 {"status":"ok"}`** dengan isi dan waktu respons yang sama, baik email terdaftar/aktif maupun tidak
+        (anti user-enumeration). Bila akun aktif: dibuat token sekali pakai (berlaku **30 menit**, hanya hash SHA-256 di DB,
+        token lama yang belum terpakai dibatalkan) dan email dikirim lewat SMTP bila `SMTP_HOST` terisi; bila tidak, hanya
+        dicatat di log mailer (tanpa token di produksi). Tautan di email: `{APP_URL}/{locale}/reset-password#token=<token>`
+        (token di fragment). Batas laju: 10 permintaan/15 menit per IP (lebih dari itu `429 auth.too_many_attempts`) dan
+        3/15 menit per email (kelebihan tetap dibalas 202 tetapi email tidak dikirim). Tanpa SMTP, pengguna meminta Admin
+        memakai `POST /api/admin/users/{id}/reset-password`.
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string } } } } }
+      responses:
+        "202":
+          description: Diterima (tidak menyatakan apakah email terdaftar)
+          content: { application/json: { schema: { $ref: "#/components/schemas/StatusOk" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/auth/reset-password:
+    post:
+      summary: Tukar token (reset atau setup dari impor) dengan password baru (FR-05, FR-09)
+      description: |
+        Token `purpose` `reset` (30 menit, dari forgot-password) maupun `setup` (72 jam, dari impor CSV) memakai endpoint ini.
+        Token tidak dikenal / kedaluwarsa / sudah dipakai / dibatalkan / akun nonaktif -> **`400 auth.invalid_reset_token`**
+        (satu bentuk untuk semua sebab). Kebijakan password dicek setelah token terbukti valid dan TIDAK menghabiskan
+        token: `422 validation` dengan `error.fields.password` salah satu dari `password.too_short`, `password.too_long`,
+        `password.common`, `password.reused` (5 terakhir), dsb. (kode sama seperti POST /api/auth/password). Berhasil: password
+        diganti (bcrypt cost 12), `must_change_password=false`, token terpakai, SEMUA sesi pengguna dicabut, kunci login
+        dibuka; tidak login otomatis (frontend arahkan ke halaman login). Batas 20 percobaan/15 menit per IP.
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [token, password], properties: { token: { type: string }, password: { type: string, minLength: 12, maxLength: 64 } } } } }
+      responses:
+        "200":
+          description: Password diganti
+          content: { application/json: { schema: { $ref: "#/components/schemas/StatusOk" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/auth/2fa/verify:
+    post:
+      summary: Selesaikan login dengan kode TOTP atau kode pemulihan (FR-04)
+      security: []
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { code: { type: string }, recovery_code: { type: string } } } } }
+      responses:
+        "200": { description: Sesi dibuat, content: { application/json: { schema: { $ref: "#/components/schemas/AuthStatus" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/auth/2fa/setup:
+    post:
+      summary: Mulai pendaftaran 2FA (sesi pra-auth atau login penuh); mengembalikan `secret` dan `otpauth_uri`
+      responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } }
+  /api/auth/2fa/enable:
+    post:
+      summary: Aktifkan 2FA dengan kode pertama; mengembalikan `recovery_codes` (10, tampil sekali)
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string } } } } }
+      responses: { "200": { description: OK }, "401": { $ref: "#/components/responses/Error" } }
+  /api/auth/2fa/disable:
+    post: { summary: Nonaktifkan 2FA (ditolak 403 auth.2fa_required untuk role wajib 2FA), responses: { "200": { description: OK } } }
+  /api/auth/2fa/recovery-codes:
+    post: { summary: Buat ulang kode pemulihan (butuh password), responses: { "200": { description: OK } } }
+  /api/auth/logout:
+    post: { summary: Keluar (idempotent), security: [], responses: { "200": { description: OK } } }
+  /api/auth/logout-all:
+    post: { summary: Keluar dari semua perangkat, responses: { "200": { description: OK } } }
+  /api/auth/password:
+    post:
+      summary: Ganti password sendiri (butuh password saat ini; 5 terakhir tidak boleh dipakai ulang)
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [current_password, new_password], properties: { current_password: { type: string }, new_password: { type: string } } } } }
+      responses: { "200": { description: OK }, "401": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
+  /api/auth/sessions:
+    get: { summary: Daftar sesi aktif pengguna, responses: { "200": { description: "{sessions:[...]}" } } }
+  /api/auth/sessions/revoke:
+    post: { summary: Cabut satu sesi, responses: { "200": { description: OK } } }
+  /api/me:
+    get: { summary: Pengguna saat ini, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthStatus" } } } }, "401": { $ref: "#/components/responses/Error" } } }
+    patch: { summary: "Ubah preferensi sendiri (phone, locale, theme, timezone)", responses: { "200": { description: OK }, "422": { $ref: "#/components/responses/Error" } } }
+  /api/admin/users/import:
+    post:
+      summary: Impor pengguna CSV (FR-09) - hanya Admin
+      description: |
+        Body JSON `{csv, dry_run}`. Kolom: `email`,`name` (wajib), `role`,`department` (kode),`manager_email`,`location`,`phone`,`locale`
+        (pemisah koma atau titik koma, BOM diterima). Batas: **1 MiB** dan **2000 baris** (`422 validation`
+        `fields.csv` = `size` | `too_many_rows` | `missing_email_column` | `missing_name_column` | `header`). Idempotent per email:
+        email yang sudah ada diperbarui (password/2FA tidak disentuh), yang baru dibuat. Baris salah dilaporkan di `errors`
+        dan dilewati (`skipped`); baris valid diimpor dalam satu transaksi.
+
+        **Akun baru tidak punya password yang bisa dipakai** (`must_change_password=true`). Untuk tiap akun baru respons memuat
+        `new_users[]` berisi token "atur password" sekali pakai (purpose `setup`, **72 jam**) untuk
+        `POST /api/auth/reset-password`. Token mentah **hanya tampil di respons ini** (DB menyimpan hash SHA-256; respons
+        `Cache-Control: no-store`); Admin menyalurkannya ke pengguna (mis. tautan `/{locale}/reset-password#token=...`).
+        Kehilangan token: gunakan `POST /api/admin/users/{id}/reset-password` (password sementara). Dengan `dry_run=true`
+        tidak ada yang ditulis dan `new_users` tidak ada.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [csv], properties: { csv: { type: string }, dry_run: { type: boolean } } } } }
+      responses:
+        "200":
+          description: Ringkasan impor
+          content: { application/json: { schema: { $ref: "#/components/schemas/ImportResult" } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/admin/users/{id}/reset-password:
+    post:
+      summary: Admin menerbitkan password sementara (jalur tanpa SMTP) - hanya Admin
+      description: Mengembalikan `{temp_password}` (sekali tampil), wajib diganti saat login, sesi dicabut, token reset/setup tertunda dibatalkan.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: OK }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } }
+  /api/admin/users:
+    get: { summary: "Daftar pengguna (Admin); query: page, per_page, dst.", responses: { "200": { description: "{data, meta:{page,per_page,total}}" } } }
+    post: { summary: "Buat pengguna (Admin); mengembalikan {user, temp_password}", responses: { "201": { description: Dibuat }, "422": { $ref: "#/components/responses/Error" } } }
+  /api/admin/users/{id}:
+    get: { summary: Detail pengguna (Admin), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { "200": { description: OK } } }
+    patch: { summary: "Ubah pengguna (Admin); 409 user.cannot_change_own_role | user.last_admin", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { "200": { description: OK } } }
+  /api/admin/audit-logs:
+    get: { summary: "Audit log append-only (Admin); filter action (awalan), actor_id, object_id, ip, from, to", responses: { "200": { description: "{data, meta}" } } }
+
 components:
+  responses:
+    Error:
+      description: Galat standar
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   securitySchemes:
     sessionCookie: { type: apiKey, in: cookie, name: laravel_session }
     csrfHeader: { type: apiKey, in: header, name: X-XSRF-TOKEN }
   schemas:
+    StatusOk:
+      type: object
+      required: [status]
+      properties: { status: { type: string, enum: [ok] } }
+    AuthStatus:
+      type: object
+      properties:
+        status: { type: string, enum: [ok, needs_2fa, needs_2fa_setup] }
+        user: { type: object, description: "Hanya saat status=ok" }
     Error:
       type: object
-      required: [code]
+      required: [error]
+      description: |
+        Bentuk galat seragam; frontend menerjemahkan `error.code` (tidak ada pesan teks).
+        Kode baru FR-05/FR-09: `auth.invalid_reset_token` (400), `auth.too_many_attempts` (429, ada `retry_after` + header
+        Retry-After). Kode `validation` (422) membawa `fields` (mis. `password`: `password.too_short` | `password.too_long` |
+        `password.common` | `password.reused`; `csv`: `size` | `too_many_rows` | `missing_email_column` | `missing_name_column`).
+        Kode lain: `auth.invalid_credentials` 401, `auth.unauthenticated` 401, `auth.session_expired` 401, `auth.forbidden` 403,
+        `auth.password_change_required` 403, `auth.invalid_2fa_code` 401, `bad_request` 400, `not_found` 404.
       properties:
-        code: { type: string, description: "Kode error yang diterjemahkan frontend (I-02)" }
-        params: { type: object, additionalProperties: true }
+        error:
+          type: object
+          required: [code]
+          properties:
+            code: { type: string }
+            fields: { type: object, additionalProperties: { type: string } }
+            retry_after: { type: integer, description: detik }
+    ImportError:
+      type: object
+      properties:
+        line: { type: integer }
+        email: { type: string }
+        field: { type: string }
+        code: { type: string, description: "invalid | unknown | duplicate_in_file | too_long | self | malformed" }
+    ImportResult:
+      type: object
+      required: [total, valid, created, updated, skipped, errors, dry_run]
+      properties:
+        total: { type: integer, description: "baris data (valid + salah)" }
+        valid: { type: integer }
+        created: { type: integer }
+        updated: { type: integer }
+        skipped: { type: integer, description: "jumlah baris salah yang dilewati (= panjang errors)" }
+        errors: { type: array, items: { $ref: "#/components/schemas/ImportError" } }
+        dry_run: { type: boolean }
+        new_users:
+          type: array
+          description: "Hanya pada eksekusi (bukan dry_run). Token mentah tampil SEKALI."
+          items:
+            type: object
+            required: [email, token, expires_at]
+            properties:
+              email: { type: string }
+              token: { type: string, description: "43 karakter base64url (32 byte acak); untuk /api/auth/reset-password" }
+              expires_at: { type: string, format: date-time, description: "+72 jam" }
     ValidationError:
       type: object
       properties:

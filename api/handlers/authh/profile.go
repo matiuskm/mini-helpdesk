@@ -62,6 +62,7 @@ func ChangePassword(r *web.Request) *web.Response {
 	if _, err := db.Exec(r, `UPDATE users SET must_change_password = false, password_changed_at = now(), updated_at = now() WHERE id = ?::uuid`, u.ID.String()); err != nil {
 		return web.Fail(err)
 	}
+	_ = accounts.InvalidateTokens(r, u.ID)
 	id := u.ID
 	audit.Log(r, audit.Entry{Actor: &id, Action: audit.PasswordChanged, ObjectType: "user", ObjectID: id.String()})
 	fresh, err := model.Find[models.User](r, id.String())

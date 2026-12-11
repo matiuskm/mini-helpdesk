@@ -29,6 +29,9 @@ const (
 	SessionRevoked    = "auth.session.revoked"
 	PasswordChanged   = "auth.password.changed"
 
+	PasswordResetRequested = "auth.password_reset_requested"
+	PasswordResetCompleted = "auth.password_reset_completed"
+
 	UserCreated       = "user.created"
 	UserUpdated       = "user.updated"
 	UserRoleChanged   = "user.role_changed"
