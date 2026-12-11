@@ -3,6 +3,35 @@
 # setelah Dockerfile-nya dibuat. Belum pernah dijalankan di server ini.
 name: helpdesk
 
+x-api-env: &api-env
+  APP_ENV: ${APP_ENV:-production}
+  APP_DEBUG: "false"
+  APP_URL: ${APP_URL}
+  APP_KEY: ${APP_KEY}
+  DATABASE_URL: postgres://helpdesk_app:${HELPDESK_APP_DB_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
+  SESSION_DRIVER: database
+  SESSION_ENCRYPT: "true"
+  SESSION_HTTP_ONLY: "true"
+  SESSION_SAME_SITE: lax
+  SESSION_SECURE_COOKIE: "true"
+  SESSION_LIFETIME: "30"
+  BCRYPT_ROUNDS: "12"
+  QUEUE_CONNECTION: database
+  CACHE_STORE: database
+  MAIL_MAILER: log
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-helpdesk@zarvenio.id}
+  LOG_CHANNEL: stderr
+  # F-05 lampiran aman: direktori di volume api_storage (di luar web root) + pemindai ClamAV (profil `scan`).
+  # Tanpa clamav berjalan, berkas tetap `scanning` dan tidak bisa diunduh (fail closed).
+  ATTACHMENTS_DIR: /app/storage/attachments
+  CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+  CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+  CLAMAV_TIMEOUT: ${CLAMAV_TIMEOUT:-30}
+
 services:
   db:
     image: postgres:18.7-alpine
@@ -97,28 +126,7 @@ services:
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
-    environment:
-      APP_ENV: ${APP_ENV:-production}
-      APP_DEBUG: "false"
-      APP_URL: ${APP_URL}
-      APP_KEY: ${APP_KEY}
-      DATABASE_URL: postgres://helpdesk_app:${HELPDESK_APP_DB_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
-      SESSION_DRIVER: database
-      SESSION_ENCRYPT: "true"
-      SESSION_HTTP_ONLY: "true"
-      SESSION_SAME_SITE: lax
-      SESSION_SECURE_COOKIE: "true"
-      SESSION_LIFETIME: "30"
-      BCRYPT_ROUNDS: "12"
-      QUEUE_CONNECTION: database
-      CACHE_STORE: database
-      MAIL_MAILER: log
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-helpdesk@zarvenio.id}
-      LOG_CHANNEL: stderr
+    environment: *api-env
     volumes:
       - api_storage:/app/storage
     read_only: true
@@ -139,7 +147,49 @@ services:
     mem_limit: 384m
     # Tidak ada `ports:` — hanya diakses lewat proxy.
 
-  # Worker queue/scheduler (api queue:work, schedule:run) ditambahkan di P-03.
+  # Worker queue (pemindaian lampiran, job lain) dan scheduler (rekonsiliasi scanning macet, pembersihan
+  # file yatim > 24 jam). Binary yang sama dengan api; berbagi volume api_storage.
+  worker:
+    image: helpdesk-api:dev
+    restart: unless-stopped
+    command: ["queue:work", "--concurrency=2"]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *api-env
+      GOMEMLIMIT: 200MiB
+    volumes:
+      - api_storage:/app/storage
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    stop_grace_period: 120s
+    # Tidak ada `ports:`.
+
+  scheduler:
+    image: helpdesk-api:dev
+    restart: unless-stopped
+    command: ["schedule:work"]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *api-env
+      GOMEMLIMIT: 100MiB
+    volumes:
+      - api_storage:/app/storage
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
 
 volumes:
   api_storage:

@@ -5,14 +5,18 @@ import { previewCsv, rowsSettingRole } from "../src/lib/csv";
 
 describe("navItems", () => {
   it("non-admin tidak mendapat menu admin", () => {
-    for (const r of ["employee", "agent", "team_lead"] as const) expect(navItems(r).map((i) => i.href)).toEqual(["/"]);
-    expect(navItems(undefined).map((i) => i.href)).toEqual(["/"]);
+    for (const r of ["employee", "agent", "team_lead", undefined] as const) expect(navItems(r).filter((i) => i.href.startsWith("/admin"))).toEqual([]);
+    expect(navItems("employee").map((i) => i.href)).toEqual(["/", "/tickets", "/tickets/new"]);
+    expect(navItems("employee").some((i) => i.href === "/settings/canned")).toBe(false);
+    expect(navItems("agent").some((i) => i.href === "/settings/canned")).toBe(true);
   });
   it("admin mendapat menu admin", () => expect(navItems("admin").map((i) => i.href)).toContain("/admin/users"));
   it("isActive: beranda hanya cocok persis", () => {
     expect(isActive("/admin/users", "/")).toBe(false);
     expect(isActive("/admin/users/import", "/admin/users")).toBe(true);
     expect(isActive("/admin/users-x", "/admin/users")).toBe(false);
+    expect(isActive("/tickets/new", "/tickets")).toBe(false);
+    expect(isActive("/tickets/abc", "/tickets")).toBe(true);
   });
 });
 

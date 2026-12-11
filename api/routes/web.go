@@ -10,6 +10,7 @@ import (
 
 	"app/handlers/admin"
 	"app/handlers/authh"
+	tickethandlers "app/handlers/tickets"
 	"app/internal/guard"
 )
 
@@ -42,6 +43,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		a.Post("/auth/logout-all", authh.LogoutAll)
 	})
 
+	// --- Tiket & komunikasi (P-02, F-03/F-04) ---
+	tickethandlers.RegisterTicketRoutes(api, mustChangeOK)
+
 	// --- Khusus Admin (role dicek di backend; non-Admin mendapat 403) ---
 	api.Middleware(auth.Authenticate{}, mustChangeOK, guard.Admin()).Prefix("/admin").Group(func(a *routing.Router) {
 		a.Get("/users", admin.ListUsers)
@@ -71,6 +75,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		a.Get("/settings/security", admin.GetSecuritySettings)
 		a.Put("/settings/security", admin.PutSecuritySettings)
 	})
+
+	RegisterAttachmentRoutes(api, mustChangeOK) // F-05 lampiran aman (routes/attachments.go)
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)

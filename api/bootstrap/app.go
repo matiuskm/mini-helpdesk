@@ -16,6 +16,7 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/handlers/attach"
 	"app/internal/apierr"
 	"app/internal/lazysession"
 	"app/jobs"
@@ -43,6 +44,8 @@ func Options() laravel.Options {
 				}
 			}
 			m.Web.Append(auth.Session[models.User]{})
+			// Unggah lampiran dibaca sebagai stream oleh handler, bukan di-parse framework (F-05, FR-34).
+			m.Web.Prepend(attach.StreamBody{})
 
 			// Web dan API satu origin lewat proxy: CORS dimatikan (tanpa Access-Control-Allow-Origin).
 			m.Global.Remove(middleware.HandleCORS{})

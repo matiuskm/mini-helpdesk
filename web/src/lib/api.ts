@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-function xsrfToken(): string | undefined {
+export function xsrfToken(): string | undefined {
   if (typeof document === "undefined") return undefined;
   const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
   return m ? decodeURIComponent(m[1]) : undefined;
@@ -34,6 +34,7 @@ export function classifyError(status: number, data: unknown): { code: string; fi
   if (!code) {
     if (status === 419 || (status === 403 && text.includes("csrf"))) code = "auth.csrf_mismatch";
     else if (status === 401) code = "auth.unauthenticated";
+    else if (status === 413) code = "attachment.request_too_large"; // 413 dari proxy (nginx) berbentuk HTML, bukan JSON
     else code = "unknown";
   }
   return { code, fields: e?.fields, retryAfter: e?.retry_after ?? 0 };

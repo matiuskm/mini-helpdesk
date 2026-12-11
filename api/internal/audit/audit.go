@@ -49,6 +49,13 @@ const (
 
 	DepartmentChanged = "department.changed"
 	SettingChanged    = "setting.changed"
+
+	// P-02: tiket & komunikasi.
+	TicketPriorityOverridden = "ticket.priority_overridden"
+	TicketMerged             = "ticket.merged"
+	CommentRetracted         = "comment.retracted"
+	CategoryChanged          = "category.changed"
+	PriorityMatrixChanged    = "setting.priority_matrix_changed"
 )
 
 type Entry struct {

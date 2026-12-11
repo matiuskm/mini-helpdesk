@@ -169,6 +169,221 @@ paths:
     patch: { summary: "Ubah pengguna (Admin); 409 user.cannot_change_own_role | user.last_admin", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { "200": { description: OK } } }
   /api/admin/audit-logs:
     get: { summary: "Audit log append-only (Admin); filter action (awalan), actor_id, object_id, ip, from, to", responses: { "200": { description: "{data, meta}" } } }
+  # ===================== P-02: Tiket inti (F-03) & komunikasi (F-04) =====================
+  # Aturan umum: semua rute butuh sesi. Resource yang tidak ada ATAU tidak boleh dilihat -> 404 `not_found` (bukan 403).
+  # 403 `auth.forbidden` hanya bila resource terlihat tetapi aksi tidak diizinkan untuk role itu.
+  # Employee tidak pernah menerima catatan internal, watcher staf, tag, waktu kerja, atau event internal (serialisasi terpisah).
+  # Enum: type incident|request|question; impact/urgency 1=Tinggi 2=Sedang 3=Rendah; priority 1..4 (P1..P4);
+  # status new|open|pending|resolved|closed|cancelled (`in_progress` diterima sebagai alias `open`); pending_reason requester|third_party.
+  # Kode validasi (fields): required, invalid, too_long, taken, forbidden, not_found, reason_required, max_100.
+  # Kode galat domain: ticket.invalid_transition 409, ticket.reopen_window_expired 409 (saran: buat tiket baru), ticket.not_new 409,
+  # ticket.pending_reason_required 422, ticket.merge_invalid 409, bulk.too_many 422, comment.edit_window_expired 409,
+  # comment.not_author 403, comment.already_retracted 409, timer.already_running 409, timer.not_running 404, cursor.invalid 400.
+  /api/ticket-config:
+    get:
+      summary: Konfigurasi form tiket (matriks prioritas, enum, jendela buka-kembali, kategori ringkas)
+      responses: { "200": { description: "{priority_matrix:[[..3],[..3],[..3]] (baris=impact, kolom=urgency), reopen_days, comment_edit_minutes, bulk_max, types, statuses}" } }
+  /api/tickets:
+    get:
+      summary: Daftar + pencarian tiket (hanya yang boleh dilihat pemanggil)
+      description: |
+        Query: `q` (full-text 'simple' + prefix; judul, deskripsi, komentar publik, nomor; staf juga catatan internal),
+        `status` (koma), `priority` (koma), `type`, `team_id`, `assignee_id` (uuid | `me` | `none`), `requester_id` (staf), `category_id` (termasuk anak),
+        `tag` (staf), `created_from`/`created_to`/`updated_from`/`updated_to` (RFC 3339), `sla` (breached|at_risk|ok; aktif penuh di P-03),
+        `mine=1` (pemohon = saya), `watching=1`, `sort` (created_at|updated_at|priority|number|status) dan `dir` (asc|desc, default desc).
+        Paginasi offset: `page`, `per_page` (maks 100) -> `meta{page,per_page,total}`. Paginasi cursor: `cursor` (opaque, dari `meta.next_cursor`),
+        hanya sort created_at/updated_at; respons tanpa `total`. Item daftar = ringkasan (tanpa deskripsi).
+      responses: { "200": { description: "{data:[TicketSummary], meta}" }, "400": { $ref: "#/components/responses/Error" } }
+    post:
+      summary: Buat tiket (FR-14..16)
+      description: |
+        Body: type, title (<=150), description (markdown subset), category_id, impact, urgency, location (opsional; default dari pemohon).
+        Hanya Agent+: `requester_id` (on behalf of), `priority`+`priority_reason` (override, alasan wajib), `team_id`, `assignee_id`, `tags[]`.
+        Employee yang mengirim field staf -> 422 `forbidden`. Prioritas dihitung dari matriks; `sla_policy_id` dipasang dari kebijakan default per prioritas
+        (jatuh tempo SLA dihitung di P-03). Tim default dari kategori. Respons 201 `{ticket}` dengan `number` HD-YYYY-NNNNNN.
+      responses: { "201": { description: Dibuat }, "422": { $ref: "#/components/responses/Error" } }
+  /api/tickets/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      summary: Detail tiket (TicketEmployee untuk Employee, TicketStaff untuk staf)
+      responses: { "200": { description: "{ticket, permissions:{can_comment_internal,can_change_status,can_assign,can_cancel,can_reopen,can_edit,can_manage_watchers,can_merge}}" }, "404": { $ref: "#/components/responses/Error" } }
+    patch:
+      summary: "Ubah tiket (staf: semua field; pemohon: title/description saat status new)"
+      description: |
+        Field opsional: title, description, type, category_id, impact, urgency, location, tags[] (staf), priority + priority_reason (override, alasan wajib, diaudit `ticket.priority_overridden`).
+        Mengubah impact/urgency menghitung ulang prioritas (kecuali override aktif pada request yang sama). Perubahan tercatat di linimasa.
+      responses: { "200": { description: "{ticket}" }, "404": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
+  /api/tickets/{id}/status:
+    post:
+      summary: Ubah status (staf; pemohon hanya resolved->closed)
+      description: "Body {status, pending_reason?, note?}. Transisi: new->open|cancelled(pemohon via /cancel), open->pending|resolved, pending->open|resolved, resolved->closed. Selain itu 409 `ticket.invalid_transition`."
+      responses: { "200": { description: "{ticket}" }, "409": { $ref: "#/components/responses/Error" } }
+  /api/tickets/{id}/assign:
+    post:
+      summary: Tugaskan / ambil tiket / ubah tim
+      description: "Body {assignee_id (uuid|null), team_id?(uuid|null; Team Lead/Admin), note?}. Agent hanya boleh menugaskan ke dirinya sendiri atau melepas dirinya; Team Lead/Admin ke staf mana pun. Tiket new otomatis menjadi open."
+      responses: { "200": { description: "{ticket}" }, "403": { $ref: "#/components/responses/Error" } }
+  /api/tickets/{id}/cancel:
+    post: { summary: "Batalkan tiket (pemohon, hanya status new)", requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "200": { description: "{ticket}" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/tickets/{id}/reopen:
+    post: { summary: "Buka kembali (pemohon/staf; resolved/closed <= 7 hari, selebihnya 409 ticket.reopen_window_expired)", responses: { "200": { description: "{ticket}" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/tickets/{id}/timeline:
+    get: { summary: "Linimasa (append-only). Employee hanya event publik", responses: { "200": { description: "{data:[{id,type,actor:{id,name,is_staff},old_value,new_value,meta,created_at}]}" } } }
+  /api/tickets/{id}/comments:
+    get: { summary: "Daftar komentar (Employee: hanya publik)", responses: { "200": { description: "{data:[Comment]}" } } }
+    post:
+      summary: Tambah balasan publik atau catatan internal
+      description: "Body {kind: public|internal, body (markdown subset), mentions?: [user_id] (hanya internal; harus staf yang boleh melihat tiket)}. Employee hanya `public` dan hanya pemohon (watcher hanya baca). Balasan pemohon pada pending(requester) -> open. Balasan publik staf pertama mengisi first_responded_at."
+      responses: { "201": { description: "{comment}" }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
+  /api/comments/{id}:
+    patch: { summary: "Sunting komentar sendiri <= 5 menit (revisi disimpan); lewat batas 409 comment.edit_window_expired", responses: { "200": { description: "{comment}" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/comments/{id}/revisions:
+    get: { summary: "Jejak revisi (staf; Employee hanya untuk komentar publiknya sendiri)", responses: { "200": { description: "{data:[{revision,body,body_html,edited_by,created_at}]}" } } }
+  /api/comments/{id}/retract:
+    post: { summary: "Admin menarik komentar (soft-retract, alasan wajib, diaudit)", requestBody: { content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string } } } } } }, responses: { "200": { description: "{comment}" }, "403": { $ref: "#/components/responses/Error" } } }
+  /api/tickets/{id}/watchers:
+    get: { summary: "Daftar watcher (Employee hanya watcher non-staf)", responses: { "200": { description: "{data:[{user_id,name,email,added_at}]}" } } }
+    post: { summary: "Tambah watcher {user_id | email}; Employee pemohon hanya boleh menambah pengguna ber-role employee", responses: { "201": { description: OK }, "422": { $ref: "#/components/responses/Error" } } }
+  /api/tickets/{id}/watchers/{user_id}:
+    delete: { summary: "Hapus watcher (staf, pemohon, atau watcher itu sendiri)", responses: { "200": { description: OK } } }
+  /api/tickets/{id}/links:
+    get: { summary: "Relasi tiket (hanya tiket yang boleh dilihat pemanggil)", responses: { "200": { description: "{data:[{id,type:duplicate_of|duplicated_by|parent|child|related,ticket:{id,number,title,status}}]}" } } }
+    post: { summary: "Tambah relasi {type: parent|child|related, target_id} (staf)", responses: { "201": { description: OK }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/tickets/{id}/links/{link_id}:
+    delete: { summary: "Hapus relasi (staf)", responses: { "200": { description: OK } } }
+  /api/tickets/{id}/merge:
+    post: { summary: "Gabung tiket ini (duplikat) ke induk {target_id}: komentar pindah ke induk, tiket ini Closed + tautan duplicate_of, lampiran dipindah lewat hook (staf)", responses: { "200": { description: "{ticket,target}" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/tickets/bulk:
+    post:
+      summary: Aksi massal (staf, maks 100 tiket)
+      description: "Body {ticket_ids[], action: assign|status|priority|add_tag, assignee_id|status+pending_reason|priority+reason|tag}. >100 -> 422 bulk.too_many. Tiap tiket atomik; respons `{results:[{id,ok,error?}],succeeded,failed}`."
+      responses: { "200": { description: Laporan per tiket }, "422": { $ref: "#/components/responses/Error" } }
+  /api/tickets/{id}/time:
+    get: { summary: "Entri waktu tiket (staf)", responses: { "200": { description: "{data:[TimeEntry],total_minutes}" } } }
+    post: { summary: "Catat waktu manual {minutes 1..1440, note?, spent_on?}", responses: { "201": { description: "{entry}" } } }
+  /api/time-entries/{id}:
+    patch: { summary: "Ubah entri (pemilik, Team Lead, Admin)", responses: { "200": { description: OK } } }
+    delete: { summary: "Hapus entri (pemilik, Team Lead, Admin)", responses: { "200": { description: OK } } }
+  /api/tickets/{id}/timer/start:
+    post: { summary: "Mulai timer di tiket ini (satu timer aktif per agent; 409 timer.already_running)", responses: { "200": { description: "{timer}" } } }
+  /api/timer:
+    get: { summary: "Timer aktif saya", responses: { "200": { description: "{timer|null}" } } }
+  /api/timer/stop:
+    post: { summary: "Hentikan timer -> entri waktu (dibulatkan ke atas, min 1 menit)", responses: { "200": { description: "{entry}" }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/reports/time:
+    get: { summary: "Laporan waktu per agent dan per kategori; query from,to (YYYY-MM-DD). Agent hanya miliknya, Team Lead/Admin lebih luas", responses: { "200": { description: "{by_agent:[{user_id,name,minutes,entries}],by_category:[{category_id,name,minutes}],total_minutes}" } } }
+  /api/categories:
+    get: { summary: "Pohon kategori aktif dua tingkat (semua pengguna); admin: ?all=1 termasuk nonaktif", responses: { "200": { description: "{data:[{id,parent_id,name_id,name_en,default_team_id,is_active,children:[...]}]}" } } }
+  /api/admin/categories:
+    post: { summary: "Buat kategori (Admin) {parent_id?, name_id, name_en, default_team_id?}", responses: { "201": { description: OK } } }
+  /api/admin/categories/{id}:
+    patch: { summary: "Ubah/nonaktifkan kategori (Admin)", responses: { "200": { description: OK } } }
+  /api/admin/settings/priority-matrix:
+    get: { summary: "Matriks prioritas (Admin)", responses: { "200": { description: "{matrix:[[..],[..],[..]]}" } } }
+    put: { summary: "Ubah matriks 3x3 nilai 1..4 (Admin, diaudit)", responses: { "200": { description: OK }, "422": { $ref: "#/components/responses/Error" } } }
+  /api/directory/staff:
+    get: { summary: "Direktori staf aktif untuk picker (Agent+; Employee 403). Query q (nama), team_id", responses: { "200": { description: "{data:[{id,name,role,team_ids[]}]}" }, "403": { $ref: "#/components/responses/Error" } } }
+  /api/directory/teams:
+    get: { summary: "Direktori tim (Agent+; Employee 403)", responses: { "200": { description: "{data:[{id,name,lead_id,member_count}]}" } } }
+  /api/directory/users:
+    get: { summary: "Cari pengguna untuk picker atas-nama (Agent+; q >= 2 karakter else 422 q=too_short; maks 20 hasil; 30 req/menit -> 429)", responses: { "200": { description: "{data:[{id,name,email,department}]}" }, "403": { $ref: "#/components/responses/Error" } } }
+  /api/tags:
+    get: { summary: "Saran tag (staf) ?q=", responses: { "200": { description: "{data:[string]}" } } }
+  /api/canned-responses:
+    get: { summary: "Canned response yang bisa dipakai (milik saya + tim saya; staf)", responses: { "200": { description: "{data:[Canned]}" } } }
+    post: { summary: "Buat {title, body_id, body_en, team_id?}; tanpa team_id = pribadi; tim hanya Lead tim tsb/Admin", responses: { "201": { description: OK } } }
+  /api/canned-responses/{id}:
+    patch: { summary: Ubah (pemilik / Lead tim / Admin), responses: { "200": { description: OK } } }
+    delete: { summary: Hapus, responses: { "200": { description: OK } } }
+  /api/canned-responses/{id}/render:
+    post: { summary: "Render variabel untuk tiket {ticket_id, locale?}: {{requester.name}} {{requester.email}} {{ticket.number}} {{ticket.title}} {{ticket.status}} {{ticket.priority}} {{agent.name}}", responses: { "200": { description: "{body}" } } }
+  /api/saved-views:
+    get: { summary: "View tersimpan: milik saya + bersama (bersama hanya terlihat staf)", responses: { "200": { description: "{data:[{id,name,filters,sort,dir,shared,owner_id,is_mine}]}" } } }
+    post: { summary: "Simpan {name, filters{}, sort?, dir?, shared?}; shared hanya staf", responses: { "201": { description: OK } } }
+  /api/saved-views/{id}:
+    patch: { summary: Ubah (pemilik/Admin), responses: { "200": { description: OK } } }
+    delete: { summary: Hapus (pemilik/Admin), responses: { "200": { description: OK } } }
+  # ---------- F-05 Lampiran aman (P-02, agent B) ----------
+  /api/tickets/{id}/attachments:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      summary: Daftar lampiran tiket (hanya yang boleh dilihat pemanggil)
+      description: |
+        Lampiran milik catatan internal TIDAK muncul untuk Employee. Status `uploading` disembunyikan. `download_url` hanya ada bila `scan_status=clean`.
+      responses: { "200": { description: "{data:[Attachment]}" }, "404": { $ref: "#/components/responses/Error" } }
+    post:
+      summary: Unggah lampiran (multipart, di-STREAM ke disk; semua-atau-tidak)
+      description: |
+        `multipart/form-data`, field berkas `file` atau `files` (boleh banyak). Query opsional `comment_id` melampirkan ke komentar milik pemanggil
+        pada tiket ini (hitungan "per balasan" memakai komentar itu; tanpa `comment_id`, satu permintaan = satu balasan/pembuatan tiket).
+        Body dibaca sebagai stream: unggahan DIHENTIKAN begitu melewati batas (per file / total balasan / sisa kuota) tanpa membaca sisanya;
+        nginx membatasi 26m, middleware aplikasi 52 MiB, CHECK DB pada `size_bytes`. Total per balasan/tiket & kuota dihitung atomik di server
+        (kunci advisory per pengguna dan per tiket + hitung ulang dalam transaksi). Nilai batas dari settings (default & batas keras PRD 8.2).
+
+        Validasi: ekstensi allowlist (png jpg jpeg webp gif pdf txt log csv docx xlsx pptx odt ods zip), magic bytes harus cocok, nama dinormalisasi
+        (hapus path/kontrol/bidi) hanya untuk tampilan, tanpa ekstensi ganda; SVG/HTML/XML/executable/makro ditolak; dimensi gambar <= 8000x8000 dan <= 40 MP
+        dibaca dari header; ZIP/OOXML diperiksa struktur, jumlah entri (<= 2000) dan rasio kompresi (tanpa ekstraksi).
+        Respons 201 `{data:[Attachment], quota:{limit_bytes,used_bytes,remaining_bytes}}`. Status awal `scanning` (pemindaian ClamAV asinkron lewat queue);
+        dengan queue sinkron (tes) sudah `clean`/`infected`.
+
+        Galat (`error.code`, `fields`): 413 `attachment.file_too_large` (max_bytes), `attachment.reply_too_large`, `attachment.ticket_too_large`
+        (max_bytes, remaining_bytes), `attachment.request_too_large`; 422 `attachment.type_not_allowed`, `attachment.type_mismatch`, `attachment.no_extension`,
+        `attachment.double_extension`, `attachment.name_invalid`, `attachment.empty`, `attachment.no_file`, `attachment.too_many_files` (max_files),
+        `attachment.image_dimensions` (max_side, max_megapixels), `attachment.macro_not_allowed`, `attachment.zip_suspicious`, `attachment.invalid_file`;
+        429 `attachment.quota_exceeded` (limit_bytes, used_bytes, remaining_bytes), `attachment.rate_limited` (retry_after; 10 pelanggaran/15 menit mengunci
+        unggahan 15 menit); 415 `attachment.multipart_required`; 404 tiket tidak terlihat / komentar bukan milik pemanggil; 403 tidak boleh berkomentar (mis. tiket closed).
+      requestBody:
+        required: true
+        content: { multipart/form-data: { schema: { type: object, properties: { file: { type: string, format: binary } } } } }
+      responses:
+        "201": { description: "{data:[Attachment], quota}" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/attachments/quota:
+    get:
+      summary: Sisa kuota unggah harian saya (jendela 24 jam bergulir) dan batas yang berlaku
+      responses: { "200": { description: "{quota:{limit_bytes,used_bytes,remaining_bytes}, limits:Limits}" } }
+  /api/attachments/{id}/download:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      summary: Unduh lampiran (terotorisasi, streaming dari disk)
+      description: |
+        Hanya `scan_status=clean` yang dapat diunduh; sebelum itu `409 attachment.not_available` (`fields.scan_status`: scanning|infected|failed|uploading).
+        Tidak berhak atas tiket, atau lampiran milik catatan internal bagi Employee -> `404`. SHA-256 diverifikasi saat unduh; berkas berubah di disk ->
+        status `failed`, audit `attachment.integrity_failed`, `409`.
+        Header: `Content-Disposition: attachment; filename="..."; filename*=UTF-8''...` (RFC 5987), `X-Content-Type-Options: nosniff`,
+        `Content-Security-Policy: default-src 'none'; sandbox`, `Cache-Control: private, no-store`, `Cross-Origin-Resource-Policy: same-origin`.
+        `?inline=1` hanya berlaku untuk gambar `clean` yang sudah disanitasi (`previewable=true`); selain itu tetap `attachment`.
+      parameters: [{ name: inline, in: query, required: false, schema: { type: string, enum: ["1"] } }]
+      responses: { "200": { description: Isi berkas }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } }
+  /api/admin/storage:
+    get:
+      summary: Dashboard penyimpanan lampiran (Admin; FR-35, ATT-10)
+      description: |
+        `{total:{files,bytes}, by_status:[{status,files,bytes}], top_users:[10 x {user_id,name,email,files,bytes}], top_tickets:[10 x {ticket_id,number,files,bytes}],
+        disk:{total_bytes,used_bytes,free_bytes,used_percent,alert: none|warning(>=80%)|critical(>=90%)}, limits:Limits}`.
+      responses: { "200": { description: OK }, "403": { $ref: "#/components/responses/Error" } }
+  /api/admin/attachments:
+    get:
+      summary: Daftar lampiran per status untuk Admin (default infected; hanya lihat, tanpa pelepasan karantina)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [infected, failed, scanning, clean, uploading], default: infected } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: per_page, in: query, schema: { type: integer, maximum: 100 } }
+      responses: { "200": { description: "{data:[{id,ticket_id,uploader_id,uploader_email,name,size_bytes,scan_status,signature,scan_error,scanned_at,created_at}], meta}" }, "403": { $ref: "#/components/responses/Error" } }
+  /api/admin/settings/attachments:
+    get:
+      summary: Batas lampiran yang berlaku, default, dan batas keras (Admin)
+      responses: { "200": { description: "{limits:Limits, hard_limits:Limits, defaults:Limits}" } }
+    put:
+      summary: Ubah batas lampiran (Admin, diaudit `setting.changed`); tidak boleh melewati batas keras
+      description: "Body Limits. 422 dengan `fields.<nama>`: `invalid` | `exceeds_hard_limit` | `exceeds_reply_total` (file > total balasan) | `exceeds_ticket_total` (total balasan > total tiket)."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AttachmentLimits" } } } }
+      responses: { "200": { description: "{limits}" }, "422": { $ref: "#/components/responses/Error" } }
 
 components:
   responses:
@@ -234,6 +449,46 @@ components:
               email: { type: string }
               token: { type: string, description: "43 karakter base64url (32 byte acak); untuk /api/auth/reset-password" }
               expires_at: { type: string, format: date-time, description: "+72 jam" }
+    TicketSummary:
+      type: object
+      description: "id, number, type, title, status, pending_reason, priority, impact, urgency, category{id,name_id,name_en}, requester{id,name}, assignee{id,name}|null, team{id,name}|null, created_at, updated_at (+ tags[] untuk staf)"
+    TicketEmployee:
+      type: object
+      description: "TicketSummary + description (markdown), description_html (sanitasi server, aman di-render), location, watchers[] (hanya non-staf), resolved_at, closed_at, can_reopen_until. TANPA: tags, sla_policy_id, waktu kerja, priority_reason, catatan internal, watcher staf."
+    TicketStaff:
+      type: object
+      description: "TicketEmployee + tags[], sla_policy_id, first_response_due_at/resolution_due_at (null sampai P-03), first_responded_at, priority_overridden, priority_reason, watchers[] (semua), links_count, total_minutes, catalog_item_id, form_data"
+    Comment:
+      type: object
+      description: "id, ticket_id, kind public|internal (internal hanya staf), author{id,name,is_staff}, body (markdown), body_html (aman), created_at, edited_at, can_edit (author & <=5 menit), retracted (bool), mentions[] (staf). Komentar ditarik: Employee menerima body kosong + retracted=true; staf juga menerima retract_reason."
+    Attachment:
+      type: object
+      description: "Tanpa storage_key (tidak pernah keluar)."
+      properties:
+        id: { type: string, format: uuid }
+        ticket_id: { type: string, format: uuid }
+        comment_id: { type: [string, "null"], format: uuid }
+        uploader_id: { type: string, format: uuid }
+        name: { type: string, description: "Nama tampilan yang sudah dinormalisasi" }
+        mime: { type: string, description: "Ditentukan server dari ekstensi tervalidasi, bukan Content-Type klien" }
+        size_bytes: { type: integer }
+        scan_status: { type: string, enum: [uploading, scanning, clean, infected, failed] }
+        sanitized: { type: boolean, description: "Gambar di-re-encode (png/jpeg/gif) atau metadata webp dibuang" }
+        previewable: { type: boolean, description: "Boleh ?inline=1" }
+        created_at: { type: string, format: date-time }
+        scanned_at: { type: [string, "null"], format: date-time }
+        download_url: { type: string, description: "Hanya saat clean" }
+    AttachmentLimits:
+      type: object
+      required: [max_file_bytes, max_files_per_reply, max_reply_bytes, max_ticket_bytes, daily_quota_bytes, max_name_len]
+      description: "Default / batas keras: 10 MiB / 25 MiB per file; 5 / 10 file per balasan; 25 / 50 MiB per balasan; 100 / 250 MiB per tiket; 200 MiB / 1 GiB kuota harian; 150 / 255 karakter nama."
+      properties:
+        max_file_bytes: { type: integer }
+        max_files_per_reply: { type: integer }
+        max_reply_bytes: { type: integer }
+        max_ticket_bytes: { type: integer }
+        daily_quota_bytes: { type: integer }
+        max_name_len: { type: integer }
     ValidationError:
       type: object
       properties:

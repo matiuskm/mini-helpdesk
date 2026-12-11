@@ -9,4 +9,6 @@ var All = []db.Migration{
 	{Name: "2026_12_11_000002_app_role", Run: appRole},
 	{Name: "2026_12_11_000003_password_tokens", Run: passwordTokens},
 	{Name: "2026_12_11_000004_auth_lockouts", Run: authLockouts},
+	{Name: "2026_12_12_010001_ticket_schema", Run: ticketSchema},
+	{Name: "2026_12_12_020001_attachments", Run: attachmentsSchema},
 }
